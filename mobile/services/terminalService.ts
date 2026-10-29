@@ -5,6 +5,23 @@ export interface Terminal {
   longitude: number;
 }
 
+export interface RouteSegment {
+  from_terminal_id: string;
+  to_terminal_id: string;
+  travel_time_minutes: number;
+  estimated_wait_minutes?: number;
+  queue_confidence?: number;
+}
+
+export interface AlternativeRoute {
+  route_id: string;
+  total_travel_time_minutes: number;
+  total_estimated_wait_minutes: number;
+  total_time_minutes: number;
+  segments: RouteSegment[];
+  hop_count: number;
+}
+
 export async function fetchNearbyTerminals(
   latitude: number,
   longitude: number,
@@ -33,7 +50,7 @@ export async function fetchNearbyTerminals(
   });
 
   // Use your computer's LAN IP when testing on your physical phone.
-  const url = `http://192.168.100.31:8080/terminals/near?${params.toString()}`;
+  const url = `http://192.168.1.8:8080/terminals/near?${params.toString()}`;
 
   console.log("Fetching terminals:", url);
 
@@ -101,15 +118,11 @@ export async function fetchNearbyTerminals(
   }
 }
 
-export async function fetchRouteData(
+export async function fetchRouteAlternatives(
   fromTerminalId: string,
   toTerminalId: string,
-): Promise<{
-  avarageWaitMinutes: number;
-  avarageQueueLenght: number;
-  totoalReports: number;
-}> {
-  const url = `http://192.168.100.31:8080/queues/route?from=${fromTerminalId}&to=${toTerminalId}`;
+): Promise<AlternativeRoute[]> {
+  const url = `http://192.168.1.8:8080/routes/alternatives?from=${encodeURIComponent(fromTerminalId)}&to=${encodeURIComponent(toTerminalId)}`;
 
   const response = await fetch(url, {
     headers: { Accept: "application/json" },
@@ -121,9 +134,9 @@ export async function fetchRouteData(
 
   const data = await response.json();
 
-  return {
-    avarageWaitMinutes: data.avarageWaitMinutes || 0,
-    avarageQueueLenght: data.avarageQueueLenght || 0,
-    totoalReports: data.totoalReports || 0,
-  };
+  const alternatives: AlternativeRoute[] = Array.isArray(data.alternatives)
+    ? data.alternatives
+    : [];
+
+  return alternatives;
 }

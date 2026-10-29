@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from "react";
+import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import {
   View,
   Text,
@@ -7,15 +7,16 @@ import {
   Pressable,
   Linking,
   Platform,
-  Modal,
 } from "react-native";
-import { Map, Camera, Marker } from "@maplibre/maplibre-react-native";
+import { Map, Camera, Marker, GeoJSONSource, Layer } from "@maplibre/maplibre-react-native";
 import * as Location from "expo-location";
 
 import {
   fetchNearbyTerminals,
-  fetchRouteData,
+  fetchRouteAlternatives,
   Terminal,
+  AlternativeRoute,
+  RouteSegment,
 } from "./services/terminalService";
 import { Colors, Spacing, Radius, Typography } from "./theme";
 
@@ -26,23 +27,18 @@ const DEFAULT_LOCATION = {
   longitude: 38.74,
 };
 
-interface RouteInfo {
-  averageWaitMinutes: number;
-  averageQueueLength: number;
-  totalReports: number;
-  distanceMeters: number;
-  fromTerminalName: string;
-  toTerminalName: string;
-}
-
 const RADII = [2000, 5000, 10000];
 
 export default function App() {
   const [location, setLocation] = useState(DEFAULT_LOCATION);
   const [terminals, setTerminals] = useState<Terminal[]>([]);
-  const [selectedTerminal, setSelectedTerminal] = useState<Terminal | null>(
-    null,
-  );
+
+  const [selectedOrigin, setSelectedOrigin] = useState<string | null>(null);
+  const [selectedDestination, setSelectedDestination] = useState<string | null>(null);
+
+  const [routeAlternatives, setRouteAlternatives] = useState<AlternativeRoute[] | null>(null);
+  const [selectedRoute, setSelectedRoute] = useState<AlternativeRoute | null>(null);
+  const [routeError, setRouteError] = useState<string | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -52,7 +48,31 @@ export default function App() {
 
   const cameraRef = useRef<any>(null);
 
+  const terminalCoords = useMemo(() => {
+    const map: Record<string, [number, number]> = {};
+    terminals.forEach((t) => {
+      map[t.id] = [t.longitude, t.latitude];
+    });
+    return map;
+  }, [terminals]);
+
+  const routeCoordinates = useMemo(() => {
+    if (!selectedRoute || selectedRoute.segments.length === 0) return [];
+    const coords: [number, number][] = [];
+    const firstFrom = terminalCoords[selectedRoute.segments[0].from_terminal_id];
+    if (firstFrom) coords.push(firstFrom);
+    for (const seg of selectedRoute.segments) {
+      const to = terminalCoords[seg.to_terminal_id];
+      if (to) coords.push(to);
+    }
+    return coords;
+  }, [selectedRoute, terminalCoords]);
+
   const loadMapData = useCallback(async (radiusToSearch = 2000) => {
+    // Yield to the microtask queue so state updates triggered from effects
+    // are not synchronous within the effect body.
+    await Promise.resolve();
+
     setLoading(true);
     setErrorMsg(null);
     setDeniedPermission(false);
@@ -63,68 +83,53 @@ export default function App() {
 
       const permission = await Location.requestForegroundPermissionsAsync();
 
+      // Location is optional: keep the Addis Ababa fallback if permission
+      // is denied so users can still access the map and other features.
       if (permission.status !== "granted") {
         setDeniedPermission(true);
-        setErrorMsg(
-          "Location permission is required to find nearby taxi terminals.",
-        );
-        setLoading(false);
-        return;
-      }
+      } else {
+        const enabled = await Location.hasServicesEnabledAsync();
 
-      const enabled = await Location.hasServicesEnabledAsync();
+        if (!enabled) {
+          setServicesDisabled(true);
+        } else {
+          try {
+            if (Platform.OS === "android") {
+              await Location.enableNetworkProviderAsync().catch(() => {});
+            }
 
-      if (!enabled) {
-        setServicesDisabled(true);
-        setErrorMsg(
-          "Your device location services are disabled. Enable them to use your current location.",
-        );
-        setLoading(false);
-        return;
-      }
+            const lastLocation = await Location.getLastKnownPositionAsync();
 
-      try {
-        if (Platform.OS === "android") {
-          await Location.enableNetworkProviderAsync().catch(() => {});
+            if (lastLocation) {
+              activeCoords = {
+                latitude: lastLocation.coords.latitude,
+                longitude: lastLocation.coords.longitude,
+              };
+            }
+
+            try {
+              const currentLocation = await Location.getCurrentPositionAsync({
+                accuracy: Location.Accuracy.Balanced,
+              });
+
+              activeCoords = {
+                latitude: currentLocation.coords.latitude,
+                longitude: currentLocation.coords.longitude,
+              };
+            } catch (locationError) {
+              console.warn(
+                "Could not obtain a fresh location; using the available fallback.",
+                locationError,
+              );
+            }
+          } catch (locationError) {
+            console.warn("Location lookup failed:", locationError);
+          }
         }
-
-        const lastLocation = await Location.getLastKnownPositionAsync();
-
-        if (lastLocation) {
-          activeCoords = {
-            latitude: lastLocation.coords.latitude,
-            longitude: lastLocation.coords.longitude,
-          };
-        }
-
-        try {
-          const currentLocation = await Location.getCurrentPositionAsync({
-            accuracy: Location.Accuracy.Balanced,
-          });
-
-          activeCoords = {
-            latitude: currentLocation.coords.latitude,
-            longitude: currentLocation.coords.longitude,
-          };
-        } catch (locationError) {
-          // Use the last known location if a fresh GPS fix is unavailable.
-          console.warn(
-            "Could not obtain a fresh location; using the available fallback.",
-            locationError,
-          );
-        }
-      } catch (locationError) {
-        console.warn("Location lookup failed:", locationError);
       }
 
       setLocation(activeCoords);
       setSearchRadius(radiusToSearch);
-
-      cameraRef.current?.setStop?.({
-        center: [activeCoords.longitude, activeCoords.latitude],
-        zoom: 12,
-        animationDuration: 800,
-      });
 
       const nearbyTerminals = await fetchNearbyTerminals(
         activeCoords.latitude,
@@ -143,34 +148,17 @@ export default function App() {
     }
   }, []);
 
-  const [selectedOrigin, setSelectedOrigin] = useState<string | null>(null);
-  const [selectedDestination, setSelectedDestination] = useState<string | null>(
-    null,
-  );
-  const [routeInfo, setRouteInfo] = useState<RouteInfo | null>(null);
-
-  {/* Select an origin terminal from the nearby list */}
-  <View style={styles.terminalSelector}>
-    {terminals.map((terminal) => (
-      <Pressable
-        key={terminal.id}
-        style={styles.selectorItem}
-        onPress={() => setSelectedOrigin(terminal.id)}
-      >
-        <Text>{terminal.name}</Text>
-      </Pressable>
-    ))}
-  </View>
-
   useEffect(() => {
-    void loadMapData(2000);
+    void (async () => {
+      await loadMapData(2000);
+    })();
   }, [loadMapData]);
 
   const originName = terminals.find((t) => t.id === selectedOrigin)?.name ?? "";
   const destinationName =
     terminals.find((t) => t.id === selectedDestination)?.name ?? "";
 
-  // Fetch route info when both origin and destination are selected
+  // Fetch route alternatives when both origin and destination are selected
   useEffect(() => {
     if (!selectedOrigin || !selectedDestination) {
       return;
@@ -180,31 +168,48 @@ export default function App() {
 
     void (async () => {
       try {
-        const data = await fetchRouteData(selectedOrigin, selectedDestination);
+        const alternatives = await fetchRouteAlternatives(
+          selectedOrigin,
+          selectedDestination,
+        );
         if (cancelled) return;
-
-        const origin = terminals.find((t) => t.id === selectedOrigin);
-        const destination = terminals.find((t) => t.id === selectedDestination);
-
-        setRouteInfo({
-          averageWaitMinutes: data.avarageWaitMinutes,
-          averageQueueLength: data.avarageQueueLenght,
-          totalReports: data.totoalReports,
-          distanceMeters: 0,
-          fromTerminalName: origin?.name ?? "Unknown",
-          toTerminalName: destination?.name ?? "Unknown",
-        });
+        setRouteAlternatives(alternatives);
+        if (alternatives.length > 0) {
+          setSelectedRoute(alternatives[0]);
+        }
       } catch (error) {
         if (cancelled) return;
-        console.error("Failed to fetch route data:", error);
-        setRouteInfo(null);
+        setRouteError(error instanceof Error ? error.message : "Failed to load routes");
+        setRouteAlternatives(null);
       }
     })();
 
     return () => {
       cancelled = true;
     };
-  }, [selectedOrigin, selectedDestination, terminals]);
+  }, [selectedOrigin, selectedDestination]);
+
+  const handleSelectTerminal = useCallback((terminalId: string) => {
+    if (!selectedOrigin) {
+      // First selection: origin
+      setSelectedOrigin(terminalId);
+      setSelectedDestination(null);
+      setRouteAlternatives(null);
+      setSelectedRoute(null);
+      setRouteError(null);
+    } else if (!selectedDestination) {
+      // Second selection: destination (cannot be the same terminal)
+      if (terminalId === selectedOrigin) return;
+      setSelectedDestination(terminalId);
+    } else {
+      // Both set: reset with the new terminal as origin
+      setSelectedOrigin(terminalId);
+      setSelectedDestination(null);
+      setRouteAlternatives(null);
+      setSelectedRoute(null);
+      setRouteError(null);
+    }
+  }, [selectedOrigin, selectedDestination]);
 
   const handleRadiusChange = (radius: number) => {
     void loadMapData(radius);
@@ -252,11 +257,15 @@ export default function App() {
             key={terminal.id}
             id={terminal.id}
             lngLat={[terminal.longitude, terminal.latitude]}
-            onPress={() => setSelectedTerminal(terminal)}
+            onPress={() => handleSelectTerminal(terminal.id)}
           >
             <Pressable
-              onPress={() => setSelectedTerminal(terminal)}
-              style={styles.markerContainer}
+              onPress={() => handleSelectTerminal(terminal.id)}
+              style={[
+                styles.markerContainer,
+                terminal.id === selectedOrigin && styles.originMarker,
+                terminal.id === selectedDestination && styles.destinationMarker,
+              ]}
             >
               <View style={styles.marker}>
                 <Text style={styles.markerText}>🚕</Text>
@@ -270,6 +279,41 @@ export default function App() {
             </Pressable>
           </Marker>
         ))}
+
+        {/* Selected route line drawn on the map */}
+        {selectedRoute && routeCoordinates.length > 0 && (
+          <>
+            <GeoJSONSource
+              id="route-source"
+              data={{
+                type: "FeatureCollection",
+                features: [
+                  {
+                    type: "Feature",
+                    properties: {},
+                    geometry: {
+                      type: "LineString",
+                      coordinates: routeCoordinates,
+                    },
+                  },
+                ],
+              }}
+            />
+            <Layer
+              type="line"
+              id="route-line"
+              source="route-source"
+              paint={{
+                "line-color": Colors.primary,
+                "line-width": 4,
+              }}
+              layout={{
+                "line-cap": "round",
+                "line-join": "round",
+              }}
+            />
+          </>
+        )}
       </Map>
 
       {/* Top information panel */}
@@ -330,6 +374,27 @@ export default function App() {
         </View>
       </View>
 
+      {/* Terminal selector: pick origin and destination */}
+      <View style={styles.terminalSelector}>
+        {terminals.map((terminal) => (
+          <Pressable
+            key={terminal.id}
+            style={[
+              styles.selectorItem,
+              terminal.id === selectedOrigin && styles.selectedOriginChip,
+              terminal.id === selectedDestination && styles.selectedDestinationChip,
+            ]}
+            onPress={() => handleSelectTerminal(terminal.id)}
+          >
+            <Text style={styles.selectorItemText}>
+              {terminal.name}
+              {terminal.id === selectedOrigin && " (origin)"}
+              {terminal.id === selectedDestination && " (destination)"}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+
       {/* Route selection: chosen origin and destination */}
       {(selectedOrigin || selectedDestination) && (
         <View style={styles.routePanel}>
@@ -342,30 +407,63 @@ export default function App() {
         </View>
       )}
 
-      {/* Route info: estimated wait and queue stats for the chosen route */}
-      {routeInfo && (
-        <View style={styles.routeInfoCard}>
-          <Text style={styles.routeTitle}>
-            {routeInfo.fromTerminalName} &rarr; {routeInfo.toTerminalName}
+      {/* Route error */}
+      {routeError && (
+        <View style={styles.routeError}>
+          <Text style={styles.routeErrorText}>{routeError}</Text>
+        </View>
+      )}
+
+      {/* Route alternatives: list of routes with segments and queue estimates */}
+      {selectedOrigin && selectedDestination && routeAlternatives && (
+        <View style={styles.routeAlternativesList}>
+          <Text style={styles.alternativeHeader}>
+            {routeAlternatives.length} route{routeAlternatives.length !== 1 ? "s" : ""} available
           </Text>
-          <View style={styles.routeStats}>
-            <View style={styles.statItem}>
-              <Text style={styles.statLabel}>Estimated wait</Text>
-              <Text style={styles.statValue}>
-                {routeInfo.averageWaitMinutes} min
+          {routeAlternatives.map((route) => (
+            <Pressable
+              key={route.route_id}
+              style={[
+                styles.alternativeItem,
+                selectedRoute?.route_id === route.route_id && styles.selectedAlternative,
+              ]}
+              onPress={() => setSelectedRoute(route)}
+            >
+              <Text style={styles.alternativeTitle}>
+                Route {route.hop_count} hop{route.hop_count !== 1 ? "s" : ""}
               </Text>
-            </View>
-            <View style={styles.statItem}>
-              <Text style={styles.statLabel}>Queue length</Text>
-              <Text style={styles.statValue}>
-                {routeInfo.averageQueueLength}
-              </Text>
-            </View>
-            <View style={styles.statItem}>
-              <Text style={styles.statLabel}>Reports</Text>
-              <Text style={styles.statValue}>{routeInfo.totalReports}</Text>
-            </View>
-          </View>
+              <View style={styles.routeStats}>
+                <View style={styles.statItem}>
+                  <Text style={styles.statLabel}>Total time</Text>
+                  <Text style={styles.statValue}>{route.total_time_minutes} min</Text>
+                </View>
+                <View style={styles.statItem}>
+                  <Text style={styles.statLabel}>Travel</Text>
+                  <Text style={styles.statValue}>{route.total_travel_time_minutes} min</Text>
+                </View>
+                <View style={styles.statItem}>
+                  <Text style={styles.statLabel}>Wait</Text>
+                  <Text style={styles.statValue}>{route.total_estimated_wait_minutes} min</Text>
+                </View>
+              </View>
+              <View style={styles.segmentList}>
+                {route.segments.map((seg: RouteSegment, i: number) => (
+                  <View key={i} style={styles.segmentItem}>
+                    <Text style={styles.segmentTime}>
+                      {i + 1}. {seg.travel_time_minutes} min travel
+                      {seg.estimated_wait_minutes != null &&
+                        ` • ${seg.estimated_wait_minutes} min wait`}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            </Pressable>
+          ))}
+          {routeAlternatives.length === 0 && (
+            <Text style={styles.emptyText}>
+              No routes found between these terminals.
+            </Text>
+          )}
         </View>
       )}
 
@@ -376,7 +474,6 @@ export default function App() {
           <Text style={styles.loadingText}>Finding nearby terminals...</Text>
         </View>
       )}
-
 
       {/* Error and permission messages */}
       {!loading && errorMsg && (
@@ -424,75 +521,6 @@ export default function App() {
         <Text style={styles.myLocationIcon}>◎</Text>
         <Text style={styles.myLocationText}>My location</Text>
       </Pressable>
-
-      {/* Selected terminal details */}
-      <Modal
-        visible={selectedTerminal !== null}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setSelectedTerminal(null)}
-      >
-        <Pressable
-          style={styles.modalOverlay}
-          onPress={() => setSelectedTerminal(null)}
-        >
-          <Pressable style={styles.modalContent} onPress={() => {}}>
-            <View style={styles.modalHandle} />
-
-            <View style={styles.modalHeader}>
-              <View style={styles.modalIcon}>
-                <Text style={styles.modalTaxiIcon}>🚕</Text>
-              </View>
-
-              <View style={styles.modalTitleContainer}>
-                <Text style={styles.modalTitle}>
-                  {selectedTerminal?.name ?? "Taxi Terminal"}
-                </Text>
-                <Text style={styles.modalSubtitle}>Taxi terminal details</Text>
-              </View>
-
-              <Pressable
-                onPress={() => setSelectedTerminal(null)}
-                style={styles.closeButton}
-              >
-                <Text style={styles.closeButtonText}>✕</Text>
-              </Pressable>
-            </View>
-
-            <View style={styles.divider} />
-
-            <Text style={styles.detailLabel}>Latitude</Text>
-            <Text style={styles.detailValue}>
-              {selectedTerminal?.latitude.toFixed(6)}
-            </Text>
-
-            <Text style={styles.detailLabel}>Longitude</Text>
-            <Text style={styles.detailValue}>
-              {selectedTerminal?.longitude.toFixed(6)}
-            </Text>
-
-            <Pressable
-              style={styles.modalButton}
-              onPress={() => {
-                if (!selectedTerminal) return;
-
-                cameraRef.current?.setStop?.({
-                  center: [
-                    selectedTerminal.longitude,
-                    selectedTerminal.latitude,
-                  ],
-                  zoom: 15,
-                  animationDuration: 800,
-                });
-
-                setSelectedTerminal(null);
-              }}
-            >
-              <Text style={styles.modalButtonText}>Show on map</Text>
-            </Pressable>
-          </Pressable>
-        </Pressable>
-      </Modal>
     </View>
   );
 }
@@ -643,6 +671,16 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
 
+  originMarker: {
+    borderColor: Colors.primary,
+    borderWidth: 3,
+  },
+
+  destinationMarker: {
+    borderColor: "#FF6B6B",
+    borderWidth: 3,
+  },
+
   marker: {
     width: 38,
     height: 38,
@@ -677,6 +715,167 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: "600",
     color: Colors.primaryText,
+  },
+
+  // Terminal selector chips
+  terminalSelector: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+    marginVertical: Spacing.sm,
+  },
+
+  selectorItem: {
+    padding: 12,
+    borderRadius: 8,
+    margin: 4,
+    backgroundColor: Colors.surface,
+    elevation: 2,
+  },
+
+  selectedOriginChip: {
+    borderColor: Colors.primary,
+    borderWidth: 2,
+  },
+
+  selectedDestinationChip: {
+    borderColor: "#FF6B6B",
+    borderWidth: 2,
+  },
+
+  selectorItemText: {
+    ...Typography.body,
+    color: Colors.primaryText,
+    fontWeight: "600",
+  },
+
+  routePanel: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: Spacing.md,
+    marginTop: Spacing.sm,
+    backgroundColor: Colors.surface,
+    borderRadius: Radius.md,
+    alignSelf: "center",
+    width: "85%",
+  },
+
+  routeLabel: {
+    ...Typography.caption,
+    color: Colors.secondaryText,
+  },
+
+  routeRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    flex: 1,
+    flexWrap: "wrap",
+  },
+
+  routeStop: {
+    ...Typography.body,
+    color: Colors.primaryText,
+    fontWeight: "600",
+  },
+
+  routeArrow: {
+    color: Colors.primary,
+    fontWeight: "700",
+  },
+
+  routeError: {
+    padding: Spacing.md,
+    backgroundColor: "#FEE2E2",
+    borderRadius: Radius.md,
+    marginHorizontal: Spacing.md,
+    marginVertical: Spacing.sm,
+    alignSelf: "center",
+    width: "85%",
+    elevation: 2,
+  },
+
+  routeErrorText: {
+    ...Typography.body,
+    color: Colors.error,
+  },
+
+  routeAlternativesList: {
+    paddingHorizontal: Spacing.md,
+    marginVertical: Spacing.sm,
+  },
+
+  alternativeHeader: {
+    ...Typography.body,
+    color: Colors.primaryText,
+    fontWeight: "600",
+    marginBottom: Spacing.sm,
+  },
+
+  alternativeItem: {
+    padding: 12,
+    borderRadius: 8,
+    backgroundColor: Colors.background,
+    marginVertical: 4,
+    elevation: 2,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+
+  selectedAlternative: {
+    borderColor: Colors.primary,
+    borderWidth: 2,
+    backgroundColor: "#F0FFF0",
+  },
+
+  alternativeTitle: {
+    ...Typography.body,
+    color: Colors.primaryText,
+    fontWeight: "600",
+    marginBottom: Spacing.xs,
+  },
+
+  routeStats: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginBottom: Spacing.sm,
+  },
+
+  statItem: {
+    alignItems: "center",
+    padding: 6,
+    borderRadius: 6,
+    backgroundColor: Colors.surface,
+  },
+
+  statLabel: {
+    ...Typography.caption,
+    color: Colors.secondaryText,
+    marginBottom: 2,
+  },
+
+  statValue: {
+    ...Typography.body,
+    color: Colors.primaryText,
+    fontWeight: "600",
+  },
+
+  segmentList: {
+    marginTop: Spacing.sm,
+  },
+
+  segmentItem: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+
+  segmentTime: {
+    ...Typography.caption,
+    color: Colors.secondaryText,
   },
 
   loadingPanel: {
@@ -787,239 +986,26 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
 
-  modalOverlay: {
-    flex: 1,
-    justifyContent: "flex-end",
-    backgroundColor: "rgba(0, 0, 0, 0.4)",
-  },
-
-  modalContent: {
+  emptyPanelDup: {
+    position: "absolute",
+    bottom: 100,
+    left: Spacing.md,
+    right: Spacing.md,
+    padding: Spacing.md,
     backgroundColor: Colors.surface,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    padding: Spacing.lg,
-    paddingBottom: 36,
+    borderRadius: Radius.lg,
+    elevation: 4,
   },
 
-  modalHandle: {
-    alignSelf: "center",
-    width: 40,
-    height: 5,
-    borderRadius: 3,
-    backgroundColor: Colors.border,
-    marginBottom: Spacing.lg,
-  },
-
-  modalHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-  },
-
-  modalIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: Colors.background,
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: Spacing.md,
-  },
-
-  modalTaxiIcon: {
-    fontSize: 24,
-  },
-
-  modalTitleContainer: {
-    flex: 1,
-  },
-
-  modalTitle: {
-    fontSize: 18,
+  emptyTitleDup: {
+    fontSize: 16,
     fontWeight: "700",
     color: Colors.primaryText,
+    marginBottom: Spacing.xs,
   },
 
-  modalSubtitle: {
+  emptyTextDup: {
     ...Typography.body,
     color: Colors.secondaryText,
-    marginTop: 3,
-  },
-
-  closeButton: {
-    padding: Spacing.sm,
-  },
-
-  closeButtonText: {
-    fontSize: 18,
-    color: Colors.secondaryText,
-  },
-
-  divider: {
-    height: 1,
-    backgroundColor: Colors.border,
-    marginVertical: Spacing.lg,
-  },
-
-  detailLabel: {
-    ...Typography.body,
-    color: Colors.secondaryText,
-    marginBottom: 4,
-  },
-
-  detailValue: {
-    fontSize: 15,
-    fontWeight: "600",
-    color: Colors.primaryText,
-    marginBottom: Spacing.md,
-  },
-
-  modalButton: {
-    alignItems: "center",
-    paddingVertical: Spacing.md,
-    borderRadius: Radius.md,
-    backgroundColor: Colors.primary,
-    marginTop: Spacing.sm,
-  },
-
-  modalButtonText: {
-    color: "#FFFFFF",
-    fontSize: 15,
-    fontWeight: "700",
-  },
-
-  selectorItem: {
-    padding: 12,
-    borderRadius: 8,
-    margin: 4,
-    backgroundColor: Colors.surface,
-    elevation: 2,
-  },
-
-  terminalSelector: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: Spacing.sm,
-    paddingHorizontal: Spacing.md,
-    marginVertical: Spacing.sm,
-  },
-
-  routeDetails: {
-    padding: Spacing.md,
-    backgroundColor: Colors.surface,
-    borderRadius: Radius.md,
-    marginVertical: Spacing.md,
-  },
-
-  routeHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingBottom: Spacing.xs,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderColor: Colors.border,
-  },
-
-  routeTitle: {
-    ...Typography.h2,
-    color: Colors.primaryText,
-  },
-
-  closeBtn: {
-    padding: Spacing.xs,
-    color: Colors.error,
-  },
-
-  routeStats: {
-    flexDirection: "row",
-    justifyContent: "space-around",
-    marginVertical: Spacing.md,
-  },
-
-  statItem: {
-    alignItems: "center",
-    padding: 8,
-    borderRadius: 8,
-    backgroundColor: Colors.background,
-    margin: 4,
-  },
-
-  statLabel: {
-    ...Typography.caption,
-    color: Colors.secondaryText,
-    marginBottom: 4,
-  },
-
-  statValue: {
-    ...Typography.body,
-    color: Colors.primaryText,
-  },
-  routeInfo: {
-    padding: Spacing.md,
-    backgroundColor: Colors.surface,
-    borderRadius: Radius.md,
-    marginVertical: Spacing.md,
-  },
-
-  alternativesSection: {
-    padding: Spacing.md,
-    backgroundColor: Colors.surface,
-    borderRadius: Radius.md,
-    marginVertical: Spacing.md,
-  },
-
-  routePanel: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingHorizontal: Spacing.md,
-    marginTop: Spacing.sm,
-    backgroundColor: Colors.surface,
-    borderRadius: Radius.md,
-    alignSelf: "center",
-    width: "85%",
-  },
-
-  routeLabel: {
-    ...Typography.caption,
-    color: Colors.secondaryText,
-  },
-
-  routeRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    flex: 1,
-    flexWrap: "wrap",
-  },
-
-  routeStop: {
-    ...Typography.body,
-    color: Colors.primaryText,
-    fontWeight: "600",
-  },
-
-  routeArrow: {
-    color: Colors.primary,
-    fontWeight: "700",
-  },
-
-  routeInfoCard: {
-    padding: Spacing.md,
-    backgroundColor: Colors.surface,
-    borderRadius: Radius.md,
-    marginHorizontal: Spacing.md,
-    marginVertical: Spacing.sm,
-    alignSelf: "center",
-    width: "85%",
-    elevation: 2,
-  },
-
-  alternativeItem: {
-    padding: 12,
-    borderRadius: 8,
-    backgroundColor: Colors.background,
-    margin: 4,
-    elevation: 2,
   },
 });
-
