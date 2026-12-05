@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
 
 	"taxi-connect/backend/internal/auth"
 	"taxi-connect/backend/internal/config"
@@ -233,26 +234,64 @@ func newRouter(
 	return mux
 }
 
-// runMigrations executes all SQL migration files in order
+// runMigrations executes all SQL migration files in order, tracking each
+// applied migration in the schema_migrations table so re-runs are safe.
+// A migration runs inside a single transaction and its version is recorded
+// only on success, so a failed migration leaves no partial state behind.
 func runMigrations(db *sql.DB) error {
+	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
+		version TEXT PRIMARY KEY,
+		applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+	)`); err != nil {
+		return fmt.Errorf("creating schema_migrations table: %w", err)
+	}
+
 	files := []string{
-		// "migrations/001_create_extensions.sql",
-		// "migrations/002_create_tables.sql",
-		// "migrations/003_create_queue_table.sql",
+		"migrations/001_create_extensions.sql",
+		"migrations/002_create_tables.sql",
+		"migrations/003_create_queue_table.sql",
 		"migrations/004_create_users.sql",
 		"migrations/005_seed_terminals_and_routes.sql",
 		"migrations/006_queue_reporting_hardening.sql",
 	}
 
 	for _, file := range files {
+		version := filepath.Base(file)
+
+		var applied bool
+		err := db.QueryRow(
+			"SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version = $1)", version,
+		).Scan(&applied)
+		if err != nil {
+			return fmt.Errorf("checking migration %s: %w", file, err)
+		}
+		if applied {
+			log.Printf("Skipping already applied migration: %s", file)
+			continue
+		}
+
 		log.Printf("Running migration: %s", file)
 		content, err := ioutil.ReadFile(file)
 		if err != nil {
 			return fmt.Errorf("reading migration %s: %w", file, err)
 		}
 
-		if _, err := db.Exec(string(content)); err != nil {
+		tx, err := db.Begin()
+		if err != nil {
+			return fmt.Errorf("starting transaction for migration %s: %w", file, err)
+		}
+		if _, err := tx.Exec(string(content)); err != nil {
+			_ = tx.Rollback()
 			return fmt.Errorf("executing migration %s: %w", file, err)
+		}
+		if _, err := tx.Exec(
+			"INSERT INTO schema_migrations (version) VALUES ($1)", version,
+		); err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("recording migration %s: %w", file, err)
+		}
+		if err := tx.Commit(); err != nil {
+			return fmt.Errorf("committing migration %s: %w", file, err)
 		}
 		log.Printf("Completed migration: %s", file)
 	}
