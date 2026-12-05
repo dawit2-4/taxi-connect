@@ -15,4 +15,5 @@ type TerminalRepository interface {
 	Delete(ctx context.Context, id uuid.UUID) error
 	FindNearby(ctx context.Context, lat, lon, radiusMeters float64) ([]Terminal, error)
 	GetRouteEdges(ctx context.Context) ([]RouteEdge, error)
+	EdgeExists(ctx context.Context, fromID, toID uuid.UUID) (bool, error)
 }

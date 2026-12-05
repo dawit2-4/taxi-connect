@@ -4,29 +4,29 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
 )
 
-
-var upgrader = websocket.Upgrader {
-	ReadBufferSize: 1024,
+var upgrader = websocket.Upgrader{
+	ReadBufferSize:  1024,
 	WriteBufferSize: 1024,
-	CheckOrigin: func(r *http.Request) bool {return true},
+	CheckOrigin:     func(r *http.Request) bool { return true },
 }
 
 // QueueHandler handles HTTP requests for queue operations
 type QueueHandler struct {
-	service *QueueService
+	service           *QueueService
 	connectionManager *ConnectionManager
 }
 
 // NewQueueHandler creates a new QueueHandler with the given service
 func NewQueueHandler(service *QueueService, connectionManager *ConnectionManager) *QueueHandler {
 	return &QueueHandler{
-		service: service,
+		service:           service,
 		connectionManager: connectionManager,
 	}
 }
@@ -57,7 +57,7 @@ func (h *QueueHandler) QueueWebSocketHandler(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	routeKey := fromID.String()+":"+toID.String()
+	routeKey := fromID.String() + ":" + toID.String()
 
 	h.connectionManager.AddSubscriber(routeKey, conn)
 
@@ -70,11 +70,11 @@ func (h *QueueHandler) QueueWebSocketHandler(w http.ResponseWriter, r *http.Requ
 	} else {
 		// Send initial estimate
 		initialMsg := map[string]interface{}{
-			"type":           "estimate",
-			"from_terminal":  fromID.String(),
-			"to_terminal":    toID.String(),
-			"estimate":       estimate,
-			"timestamp":      time.Now().Unix(),
+			"type":          "estimate",
+			"from_terminal": fromID.String(),
+			"to_terminal":   toID.String(),
+			"estimate":      estimate,
+			"timestamp":     time.Now().Unix(),
 		}
 		if err := conn.WriteJSON(initialMsg); err != nil {
 			// If we can't write the initial message, connection is likely broken
@@ -93,7 +93,7 @@ func (h *QueueHandler) QueueWebSocketHandler(w http.ResponseWriter, r *http.Requ
 		// Optional: Handle pings or client messages here
 		time.Sleep(1 * time.Second) // Prevent busy loop
 	}
-	
+
 }
 
 // StoreReportHandler handles POST /queue/report
@@ -105,20 +105,31 @@ func (h *QueueHandler) StoreReportHandler(w http.ResponseWriter, r *http.Request
 	}
 	defer r.Body.Close()
 
-	// Set the reported timestamp to now if not provided (should come from client)
-	if report.ReportedAt.IsZero() {
-		report.ReportedAt = time.Now()
-	}
+	// Ignore any client-provided reported_at; service assigns authoritative server UTC time.
+	report.ReportedAt = time.Time{}
 
 	id, err := h.service.StoreReport(r.Context(), report)
 	if err != nil {
+		var cooldownErr *CooldownError
 		switch {
+		case errors.Is(err, ErrUnauthenticated):
+			http.Error(w, err.Error(), http.StatusUnauthorized)
 		case errors.Is(err, ErrInvalidReport):
 			http.Error(w, err.Error(), http.StatusBadRequest)
 		case errors.Is(err, ErrSameTerminals):
 			http.Error(w, err.Error(), http.StatusBadRequest)
+		case errors.Is(err, ErrRouteEdgeNotFound):
+			http.Error(w, err.Error(), http.StatusBadRequest)
 		case errors.Is(err, ErrTerminalNotFound):
 			http.Error(w, err.Error(), http.StatusNotFound)
+		case errors.As(err, &cooldownErr):
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Retry-After", strconv.Itoa(cooldownErr.RetryAfterSeconds))
+			w.WriteHeader(http.StatusTooManyRequests)
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"error":               cooldownErr.Error(),
+				"retry_after_seconds": cooldownErr.RetryAfterSeconds,
+			})
 		default:
 			http.Error(w, "Internal server error: "+err.Error(), http.StatusInternalServerError)
 		}
@@ -127,7 +138,7 @@ func (h *QueueHandler) StoreReportHandler(w http.ResponseWriter, r *http.Request
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
-	json.NewEncoder(w).Encode(map[string]interface{}{
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{
 		"id": id,
 	})
 }
@@ -159,12 +170,16 @@ func (h *QueueHandler) GetEstimateHandler(w http.ResponseWriter, r *http.Request
 	if err != nil {
 		switch {
 		case errors.Is(err, ErrNoRecentData):
-			// Return 200 with explicit no-estimate when successful but no data
+			// Return 200 with explicit no_data status when no reports exist in the window.
 			w.Header().Set("Content-Type", "application/json")
 			json.NewEncoder(w).Encode(map[string]interface{}{
-				"from_terminal_id": fromID,
-				"to_terminal_id":   toID,
-				"message":          "no recent wait-time data available",
+				"from_terminal_id":   fromID,
+				"to_terminal_id":     toID,
+				"status":             EstimateStatusNoData,
+				"reported_count":     0,
+				"distinct_reporters": 0,
+				"wait_report_count":  0,
+				"message":            "no recent wait-time data available",
 			})
 			return
 		default:

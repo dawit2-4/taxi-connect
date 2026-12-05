@@ -23,11 +23,12 @@ type MockQueueRepositoryHandler struct {
 	mock.Mock
 }
 
-func (m *MockQueueRepositoryHandler) StoreReport(
+func (m *MockQueueRepositoryHandler) StoreReportWithCooldown(
 	ctx context.Context,
 	report queue.QueueReport,
+	cooldown time.Duration,
 ) (uuid.UUID, error) {
-	args := m.Called(ctx, report)
+	args := m.Called(ctx, report, cooldown)
 
 	var id uuid.UUID
 	if args.Get(0) != nil {
@@ -132,6 +133,27 @@ func (m *MockTerminalRepositoryHandler) Create(
 	return id, args.Error(1)
 }
 
+func (m *MockTerminalRepositoryHandler) GetRouteEdges(
+	ctx context.Context,
+) ([]terminals.RouteEdge, error) {
+	args := m.Called(ctx)
+
+	var edges []terminals.RouteEdge
+	if args.Get(0) != nil {
+		edges = args.Get(0).([]terminals.RouteEdge)
+	}
+
+	return edges, args.Error(1)
+}
+
+func (m *MockTerminalRepositoryHandler) EdgeExists(
+	ctx context.Context,
+	fromID, toID uuid.UUID,
+) (bool, error) {
+	args := m.Called(ctx, fromID, toID)
+	return args.Bool(0), args.Error(1)
+}
+
 // Compile-time interface check.
 var _ terminals.TerminalRepository = (*MockTerminalRepositoryHandler)(nil)
 
@@ -140,11 +162,12 @@ func TestStoreReportHandler(t *testing.T) {
 	fromID := uuid.MustParse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
 	toID := uuid.MustParse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")
 	reportID := uuid.MustParse("12345678-1234-1234-1234-123456789012")
+	userID := uuid.MustParse("cccccccc-cccc-cccc-cccc-cccccccccccc")
 
 	tests := []struct {
 		name         string
 		body         []byte
-		setupFn      func(*MockQueueRepositoryHandler, *MockTerminalRepositoryHandler)
+		setupFn      func(*MockQueueRepositoryHandler, *MockTerminalRepositoryHandler, *MockUserRepositoryHandler)
 		expectedCode int
 		expectedBody map[string]interface{}
 	}{
@@ -160,6 +183,7 @@ func TestStoreReportHandler(t *testing.T) {
 			setupFn: func(
 				queueRepo *MockQueueRepositoryHandler,
 				termRepo *MockTerminalRepositoryHandler,
+				userRepo *MockUserRepositoryHandler,
 			) {
 				termRepo.On("GetByID", mock.Anything, fromID).
 					Return(&terminals.Terminal{ID: fromID, Name: "Origin"}, nil).Once()
@@ -167,11 +191,18 @@ func TestStoreReportHandler(t *testing.T) {
 				termRepo.On("GetByID", mock.Anything, toID).
 					Return(&terminals.Terminal{ID: toID, Name: "Destination"}, nil).Once()
 
+				termRepo.On("EdgeExists", mock.Anything, fromID, toID).
+					Return(true, nil).Once()
+
 				queueRepo.On(
-					"StoreReport",
+					"StoreReportWithCooldown",
 					mock.Anything,
 					mock.AnythingOfType("queue.QueueReport"),
+					queue.ReportCooldown,
 				).Return(reportID, nil).Once()
+
+				userRepo.On("IncrementReportCount", mock.Anything, userID).
+					Return(nil).Once()
 			},
 			expectedCode: http.StatusCreated,
 			expectedBody: map[string]interface{}{
@@ -181,7 +212,7 @@ func TestStoreReportHandler(t *testing.T) {
 		{
 			name:         "invalid JSON",
 			body:         []byte(`{invalid json}`),
-			setupFn:      func(_ *MockQueueRepositoryHandler, _ *MockTerminalRepositoryHandler) {},
+			setupFn:      func(_ *MockQueueRepositoryHandler, _ *MockTerminalRepositoryHandler, _ *MockUserRepositoryHandler) {},
 			expectedCode: http.StatusBadRequest,
 		},
 		{
@@ -190,7 +221,7 @@ func TestStoreReportHandler(t *testing.T) {
 				"to_terminal_id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
 				"reported_wait_minutes": 10
 			}`),
-			setupFn:      func(_ *MockQueueRepositoryHandler, _ *MockTerminalRepositoryHandler) {},
+			setupFn:      func(_ *MockQueueRepositoryHandler, _ *MockTerminalRepositoryHandler, _ *MockUserRepositoryHandler) {},
 			expectedCode: http.StatusBadRequest,
 		},
 		{
@@ -200,7 +231,7 @@ func TestStoreReportHandler(t *testing.T) {
 				"to_terminal_id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
 				"reported_wait_minutes": 10
 			}`),
-			setupFn:      func(_ *MockQueueRepositoryHandler, _ *MockTerminalRepositoryHandler) {},
+			setupFn:      func(_ *MockQueueRepositoryHandler, _ *MockTerminalRepositoryHandler, _ *MockUserRepositoryHandler) {},
 			expectedCode: http.StatusBadRequest,
 		},
 		{
@@ -213,6 +244,7 @@ func TestStoreReportHandler(t *testing.T) {
 			setupFn: func(
 				_ *MockQueueRepositoryHandler,
 				_ *MockTerminalRepositoryHandler,
+				_ *MockUserRepositoryHandler,
 			) {
 				// No repository calls should happen for invalid input.
 			},
@@ -234,7 +266,7 @@ func TestStoreReportHandler(t *testing.T) {
 			handler := queue.NewQueueHandler(service, mockConnMgr)
 
 			if tt.setupFn != nil {
-				tt.setupFn(mockQueueRepo, mockTermRepo)
+				tt.setupFn(mockQueueRepo, mockTermRepo, mockUserRepo)
 			}
 
 			req := httptest.NewRequest(
@@ -242,6 +274,7 @@ func TestStoreReportHandler(t *testing.T) {
 				"/queue/report",
 				bytes.NewReader(tt.body),
 			)
+			req = req.WithContext(context.WithValue(req.Context(), "userID", userID))
 			req.Header.Set("Content-Type", "application/json")
 
 			recorder := httptest.NewRecorder()

@@ -1,28 +1,59 @@
-// Mock expo modules used by App.tsx
+/* global jest */
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+// Mock expo modules used by hooks and components
 jest.mock("expo-location", () => ({
-  requestForegroundPermissionsAsync: jest.fn().mockResolvedValue({ status: "granted" }),
+  getForegroundPermissionsAsync: jest
+    .fn()
+    .mockResolvedValue({ status: "granted", canAskAgain: true }),
+  requestForegroundPermissionsAsync: jest
+    .fn()
+    .mockResolvedValue({ status: "granted", canAskAgain: true }),
   hasServicesEnabledAsync: jest.fn().mockResolvedValue(true),
   enableNetworkProviderAsync: jest.fn().mockResolvedValue(undefined),
   getLastKnownPositionAsync: jest.fn().mockResolvedValue(null),
   getCurrentPositionAsync: jest.fn().mockResolvedValue({
     coords: { latitude: 9.03, longitude: 38.74 },
   }),
+  watchPositionAsync: jest.fn().mockResolvedValue({
+    remove: jest.fn(),
+  }),
   Accuracy: { Balanced: 3 },
 }));
 
-// Mock MapLibre to avoid native module issues in tests
+// Mock MapLibre to avoid native module issues in tests while exposing Camera & Marker events
 jest.mock("@maplibre/maplibre-react-native", () => {
   const React = require("react");
-  const { View, Text } = require("react-native");
+  const { View } = require("react-native");
 
-  const Map = ({ children, style, mapStyle, attribution, logo }) =>
-    React.createElement(View, { style }, children);
-  const Camera = ({ children, initialViewState }) =>
-    React.createElement(View, {}, children);
-  const Marker = ({ children, id, lngLat, onPress }) =>
-    React.createElement(View, { onPress }, children);
-  const GeoJSONSource = ({ id, data }) => null;
-  const Layer = ({ type, id, source, paint, layout }) => null;
+  const Map = ({
+    children,
+    style,
+    onDidFinishLoadingMap,
+  }) => {
+    React.useEffect(() => {
+      onDidFinishLoadingMap?.();
+    }, [onDidFinishLoadingMap]);
+    return React.createElement(View, { style, testID: "maplibre-map" }, children);
+  };
+
+  const Camera = React.forwardRef(({ children }, ref) => {
+    React.useImperativeHandle(ref, () => ({
+      setStop: jest.fn().mockResolvedValue(undefined),
+      easeTo: jest.fn(),
+      flyTo: jest.fn(),
+      jumpTo: jest.fn(),
+      fitBounds: jest.fn(),
+      zoomTo: jest.fn(),
+    }));
+    return React.createElement(View, {}, children);
+  });
+
+  const Marker = ({ children, id, onPress }) =>
+    React.createElement(View, { testID: id, onPress }, children);
+
+  const GeoJSONSource = () => null;
+  const Layer = () => null;
 
   return { Map, Camera, Marker, GeoJSONSource, Layer };
 });

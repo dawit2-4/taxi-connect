@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-
 	"fmt"
 
 	"github.com/google/uuid"
@@ -28,12 +27,43 @@ var (
 	ErrUnexpectedNoRows  = errors.New("unexpected no rows returned")
 )
 
+const userSelectColumns = `id, email, password, created_at, is_active, reputation_score, report_count, accuracy_rate`
+
+type rowScanner interface {
+	Scan(dest ...interface{}) error
+}
+
+// scanUser scans all 8 user columns consistently and handles nullable accuracy_rate.
+func scanUser(scanner rowScanner) (User, error) {
+	var user User
+	var accuracyRate sql.NullFloat64
+	err := scanner.Scan(
+		&user.ID,
+		&user.Email,
+		&user.Password,
+		&user.CreatedAt,
+		&user.IsActive,
+		&user.ReputationScore,
+		&user.ReportCount,
+		&accuracyRate,
+	)
+	if err != nil {
+		return User{}, err
+	}
+	if accuracyRate.Valid {
+		user.AccuracyRate = accuracyRate.Float64
+	}
+	return user, nil
+}
+
 func (r *postgresUserRepository) CreateUser(ctx context.Context, user User) (uuid.UUID, error) {
 	var id uuid.UUID
-	err := r.db.QueryRowContext(ctx, `INSERT INTO users (email, password, created_at, is_active, reputation_score, report_count, accuracy_rate)
-																			VALUES ($1, $2, $3, $4, $5, $6, $7)
-																			RETURNING id`,
-																		user.Email, user.Password, user.CreatedAt, user.IsActive, user.ReputationScore, user.ReportCount, user.AccuracyRate).Scan(&id)
+	err := r.db.QueryRowContext(ctx,
+		`INSERT INTO users (email, password, created_at, is_active, reputation_score, report_count, accuracy_rate)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7)
+		 RETURNING id`,
+		user.Email, user.Password, user.CreatedAt, user.IsActive, user.ReputationScore, user.ReportCount, user.AccuracyRate,
+	).Scan(&id)
 	if err != nil {
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
@@ -52,13 +82,13 @@ func (r *postgresUserRepository) CreateUser(ctx context.Context, user User) (uui
 }
 
 func (r *postgresUserRepository) GetUserByID(ctx context.Context, id uuid.UUID) (*User, error) {
-	var user User
-	err := r.db.QueryRowContext(ctx, `SELECT id, email, password, is_active, reputation_score, report_count, accuracy_rate
-																			FROM users
-																			WHERE id = $1`,
-																		id,
-	).Scan(&user.ID, &user.Email, &user.Password, &user.CreatedAt, &user.IsActive, &user.ReputationScore, user.ReportCount, user.AccuracyRate)
-
+	row := r.db.QueryRowContext(ctx,
+		`SELECT `+userSelectColumns+`
+		 FROM users
+		 WHERE id = $1`,
+		id,
+	)
+	user, err := scanUser(row)
 	if err != nil {
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
@@ -72,13 +102,13 @@ func (r *postgresUserRepository) GetUserByID(ctx context.Context, id uuid.UUID) 
 }
 
 func (r *postgresUserRepository) GetUserByEmail(ctx context.Context, email string) (*User, error) {
-	var user User
-	err := r.db.QueryRowContext(ctx, `SELECT id, email, password, is_active, reputation_score, report_count, accuracy_rate
-																			FROM users
-																			WHERE email = $1`,
-																		email,
-	).Scan(&user.ID, &user.Email, &user.Password, &user.CreatedAt, &user.IsActive, &user.ReputationScore, user.ReportCount, user.AccuracyRate)
-
+	row := r.db.QueryRowContext(ctx,
+		`SELECT `+userSelectColumns+`
+		 FROM users
+		 WHERE email = $1`,
+		email,
+	)
+	user, err := scanUser(row)
 	if err != nil {
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
@@ -93,14 +123,21 @@ func (r *postgresUserRepository) GetUserByEmail(ctx context.Context, email strin
 
 // UpdateUser updates an existing user's fields.
 func (r *postgresUserRepository) UpdateUser(ctx context.Context, user User) error {
-	_, err := r.db.ExecContext(ctx,
+	result, err := r.db.ExecContext(ctx,
 		`UPDATE users
-		 SET email = $2, password = $3, created_at = $4, is_active = $5, reputation_score = $6, report_count = $7, accuracy_rate
+		 SET email = $2, password = $3, created_at = $4, is_active = $5, reputation_score = $6, report_count = $7, accuracy_rate = $8
 		 WHERE id = $1`,
 		user.ID, user.Email, user.Password, user.CreatedAt, user.IsActive, user.ReputationScore, user.ReportCount, user.AccuracyRate,
 	)
 	if err != nil {
 		return fmt.Errorf("failed to update user: %w", err)
+	}
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("failed to check rows affected: %w", err)
+	}
+	if rowsAffected == 0 {
+		return ErrUserNotFound
 	}
 	return nil
 }
@@ -120,7 +157,7 @@ func (r *postgresUserRepository) DeleteUser(ctx context.Context, id uuid.UUID) e
 // ListUsers returns a paginated list of users (for admin/leaderboard).
 func (r *postgresUserRepository) ListUsers(ctx context.Context, limit int, offset int) ([]User, error) {
 	rows, err := r.db.QueryContext(ctx,
-		`SELECT id, email, password, created_at, is_active, reputation_score, report_count, accuracy_rate
+		`SELECT `+userSelectColumns+`
 		 FROM users
 		 ORDER BY created_at DESC
 		 LIMIT $1 OFFSET $2`,
@@ -133,8 +170,8 @@ func (r *postgresUserRepository) ListUsers(ctx context.Context, limit int, offse
 
 	var users []User
 	for rows.Next() {
-		var user User
-		if err := rows.Scan(&user.ID, &user.Email, &user.Password, &user.CreatedAt, &user.IsActive, &user.ReputationScore, user.ReportCount, user.AccuracyRate); err != nil {
+		user, err := scanUser(rows)
+		if err != nil {
 			return nil, fmt.Errorf("failed to scan user: %w", err)
 		}
 		users = append(users, user)

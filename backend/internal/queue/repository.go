@@ -7,8 +7,8 @@ import (
 	"github.com/google/uuid"
 )
 
-// QueueRepository defines the interface for queue data access
+// QueueRepository defines the interface for queue data access.
 type QueueRepository interface {
-	StoreReport(ctx context.Context, report QueueReport) (uuid.UUID, error)
+	StoreReportWithCooldown(ctx context.Context, report QueueReport, cooldown time.Duration) (uuid.UUID, error)
 	GetRecentReportsSince(ctx context.Context, fromID, toID uuid.UUID, cutoff time.Time) ([]QueueReport, error)
 }

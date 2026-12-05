@@ -225,7 +225,10 @@ func (r *postgresTerminalRepository) FindNearby(ctx context.Context, latitude, l
 			 ST_MakePoint($1, $2)::geography,
 			 $3
 		 )
-		 ORDER BY name`,
+		 ORDER BY ST_Distance(
+			 location,
+			 ST_MakePoint($1, $2)::geography
+		 ) ASC, name ASC`,
 		longitude,    // $1: longitude (first parameter to ST_MakePoint)
 		latitude,     // $2: latitude (second parameter to ST_MakePoint)
 		radiusMeters, // $3: radius in meters
@@ -276,6 +279,23 @@ func (r *postgresTerminalRepository) GetRouteEdges(ctx context.Context) ([]termi
 	}
 
 	return edges, nil
+}
+
+// EdgeExists returns true if a directed route edge exists from fromID to toID.
+func (r *postgresTerminalRepository) EdgeExists(ctx context.Context, fromID, toID uuid.UUID) (bool, error) {
+	var exists bool
+	err := r.db.QueryRowContext(
+		ctx,
+		`SELECT EXISTS(
+			SELECT 1 FROM route_edges
+			WHERE from_terminal_id = $1 AND to_terminal_id = $2
+		)`,
+		fromID, toID,
+	).Scan(&exists)
+	if err != nil {
+		return false, fmt.Errorf("failed to check route edge: %w", err)
+	}
+	return exists, nil
 }
 
 // Helper function to check for PostgreSQL unique violation errors (SQLSTATE 23505)

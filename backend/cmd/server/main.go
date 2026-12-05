@@ -2,12 +2,13 @@ package main
 
 import (
 	"context"
-
 	"database/sql"
+	"errors"
 	"fmt"
 	"io/ioutil"
 	"log"
 	"net/http"
+	"os"
 
 	"taxi-connect/backend/internal/auth"
 	"taxi-connect/backend/internal/config"
@@ -29,17 +30,31 @@ type userRepositoryAdapter struct {
 // GetUserByID returns the user for the given ID.
 // This method satisfies the auth.UserRepository interface.
 func (a *userRepositoryAdapter) GetUserByID(ctx context.Context, id uuid.UUID) (interface{}, error) {
-	// Call the actual user repository
-	_, err := a.userRepo.GetUserByID(ctx, id)
+	u, err := a.userRepo.GetUserByID(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	// We only need to verify that the user exists, so we can return any non-nil value
+	if !u.IsActive {
+		return nil, errors.New("user is inactive")
+	}
 	// The auth middleware only checks for error, not the actual user object
 	return struct{}{}, nil
 }
 
 func main() {
+	serverCfg, err := config.LoadServerConfig()
+	if err != nil {
+		log.Fatalf("Invalid server configuration: %v", err)
+	}
+	if serverCfg.IsProduction() {
+		if _, ok := os.LookupEnv("DB_PASSWORD"); !ok {
+			log.Fatal("Invalid database configuration: DB_PASSWORD is required in production")
+		}
+	}
+	if serverCfg.EphemeralSecret {
+		log.Println("WARNING: JWT_SECRET is not set; using an ephemeral development secret (tokens invalidate on restart)")
+	}
+
 	// Load database configuration and connect
 	dbConfig := config.LoadDBConfig()
 	db, err := config.ConnectDB(dbConfig)
@@ -62,7 +77,7 @@ func main() {
 
 	// Initialize user repository and service
 	userRepoInstance := userRepo.NewPostgresUserRepository(db)
-	_ = userRepo.NewUserService(userRepoInstance) // Service initialized but not used in main
+	userService := userRepo.NewUserService(userRepoInstance)
 
 	// Create connection manager for WebSocket subscriptions
 	connectionManager := queue.NewConnectionManager()
@@ -75,23 +90,29 @@ func main() {
 	// Initialize queue service with notifier
 	queueService := queue.NewQueueService(queueRepo, userRepoInstance, terminalRepo, notifier)
 
-	// Callback that enriches route alternatives with live queue wait-time estimates.
-	// Uses context.Background() since the QueueEstimateFunc signature carries no request context.
 	getQueueEstimate := func(from, to uuid.UUID) (int, float32, error) {
-		estimate, err := queueService.GetEstimate(context.Background(), from, to)
-		if err != nil {
-			return 0, 0, err
-		}
-		return estimate.CurrentWaitTime, estimate.ConfidenceScore, nil
+		return queueService.GetSupportedWaitEstimate(context.Background(), from, to)
 	}
 
 	terminalHandler := terminals.NewTerminalHandler(terminalService, getQueueEstimate)
 	queueHandler := queue.NewQueueHandler(queueService, connectionManager)
 
-	// Load JWT secret from config (in production, this should come from environment variables)
-	jwtSecret := []byte("your-secret-key-change-in-production")
+	mux := newRouter(terminalHandler, queueHandler, userService, userRepoInstance, serverCfg.JWTSecret)
 
-	// Set up HTTP server
+	addr := ":" + serverCfg.Port
+	log.Printf("Starting server on %s (env=%s)", addr, serverCfg.Environment)
+	if err := http.ListenAndServe(addr, mux); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func newRouter(
+	terminalHandler *terminals.TerminalHandler,
+	queueHandler *queue.QueueHandler,
+	userService *userRepo.UserService,
+	userRepoInstance userRepo.UserRepository,
+	jwtSecret []byte,
+) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -148,10 +169,40 @@ func main() {
 		}
 	})
 
-	// Queue routes
+	// Auth middleware
 	var userAuthRepo auth.UserRepository = &userRepositoryAdapter{userRepoInstance}
 	jwtMiddleware := auth.JWTMiddleware(userAuthRepo, jwtSecret)
-	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+
+	// Authentication routes
+	registerHandler := userRepo.RegisterHandler(userService)
+	mux.HandleFunc("/auth/register", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			registerHandler(w, r)
+		} else {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		}
+	})
+
+	loginHandler := userRepo.LoginHandler(userService, jwtSecret)
+	mux.HandleFunc("/auth/login", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			loginHandler(w, r)
+		} else {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		}
+	})
+
+	meHandler := jwtMiddleware(userRepo.MeHandler(userService))
+	mux.HandleFunc("/auth/me", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			meHandler.ServeHTTP(w, r)
+		} else {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		}
+	})
+
+	// Queue routes
+	queueReportHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodPost:
 			queueHandler.StoreReportHandler(w, r)
@@ -159,7 +210,7 @@ func main() {
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		}
 	})
-	mux.Handle("/queue/report", jwtMiddleware(handler))
+	mux.Handle("/queue/report", jwtMiddleware(queueReportHandler))
 
 	mux.HandleFunc("/queue/estimate", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
@@ -179,10 +230,7 @@ func main() {
 		}
 	})
 
-	log.Println("Starting server on :8080")
-	if err := http.ListenAndServe(":8080", mux); err != nil {
-		log.Fatal(err)
-	}
+	return mux
 }
 
 // runMigrations executes all SQL migration files in order
@@ -193,6 +241,7 @@ func runMigrations(db *sql.DB) error {
 		// "migrations/003_create_queue_table.sql",
 		"migrations/004_create_users.sql",
 		"migrations/005_seed_terminals_and_routes.sql",
+		"migrations/006_queue_reporting_hardening.sql",
 	}
 
 	for _, file := range files {

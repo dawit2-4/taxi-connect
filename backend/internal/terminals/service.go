@@ -174,32 +174,47 @@ type QueueEstimateFunc func(fromID, toID uuid.UUID) (waitMinutes int, confidence
 var ErrNoRouteFound = errors.New("no route found between terminals")
 
 // findShortestPath runs Dijkstra over the adjacency list and returns the
-// shortest path (by total travel time) from fromID to toID, or nil if none exists.
-func findShortestPath(edges []RouteEdge, fromID, toID uuid.UUID) []RouteEdge {
-	// Build adjacency list: from_terminal_id -> list of outgoing edges
-	adj := make(map[uuid.UUID][]RouteEdge)
-	for _, e := range edges {
-		adj[e.FromTerminalID] = append(adj[e.FromTerminalID], e)
+// shortest loopless path (by total travel time) from fromID to toID, avoiding
+// any nodes in blockedNodes and edges in blockedEdges, or nil if none exists.
+func findShortestPath(
+	edges []RouteEdge,
+	fromID, toID uuid.UUID,
+	blockedNodes map[uuid.UUID]bool,
+	blockedEdges map[string]bool,
+) []RouteEdge {
+	if fromID == toID || blockedNodes[fromID] || blockedNodes[toID] {
+		return nil
 	}
 
-	// Dijkstra
+	// Build adjacency list: from_terminal_id -> list of outgoing edges
+	adj := make(map[uuid.UUID][]RouteEdge)
 	dist := make(map[uuid.UUID]int)
-	prev := make(map[uuid.UUID]RouteEdge)
-	visited := make(map[uuid.UUID]bool)
-
 	for _, e := range edges {
+		if e.FromTerminalID == e.ToTerminalID || e.TravelTimeMinutes < 0 {
+			continue
+		}
+		if blockedNodes[e.FromTerminalID] || blockedNodes[e.ToTerminalID] {
+			continue
+		}
+		if blockedEdges[edgeKey(e)] {
+			continue
+		}
+		adj[e.FromTerminalID] = append(adj[e.FromTerminalID], e)
 		dist[e.FromTerminalID] = -1
 		dist[e.ToTerminalID] = -1
 	}
+
+	prev := make(map[uuid.UUID]RouteEdge)
+	visited := make(map[uuid.UUID]bool)
 	dist[fromID] = 0
 
 	for {
-		// Pick unvisited node with smallest distance
+		// Pick unvisited node with smallest distance (deterministic tie-break by UUID)
 		var u uuid.UUID
 		best := -1
 		found := false
 		for node, d := range dist {
-			if !visited[node] && d >= 0 && (best == -1 || d < best) {
+			if !visited[node] && d >= 0 && (!found || d < best || (d == best && node.String() < u.String())) {
 				best = d
 				u = node
 				found = true
@@ -215,7 +230,8 @@ func findShortestPath(edges []RouteEdge, fromID, toID uuid.UUID) []RouteEdge {
 				continue
 			}
 			nd := dist[u] + e.TravelTimeMinutes
-			if dist[e.ToTerminalID] == -1 || nd < dist[e.ToTerminalID] {
+			curDist := dist[e.ToTerminalID]
+			if curDist == -1 || nd < curDist || (nd == curDist && e.FromTerminalID.String() < prev[e.ToTerminalID].FromTerminalID.String()) {
 				dist[e.ToTerminalID] = nd
 				prev[e.ToTerminalID] = e
 			}
@@ -257,9 +273,17 @@ func pathKey(path []RouteEdge) string {
 	return k
 }
 
-// FindAlternativeRoutes finds up to maxRoutes alternative paths from fromID to toID,
-// ordered by total travel time. Each segment is enriched with queue estimates via
-// getQueueEstimate (may be nil to skip queue enrichment).
+func sumTravelTime(path []RouteEdge) int {
+	total := 0
+	for _, e := range path {
+		total += e.TravelTimeMinutes
+	}
+	return total
+}
+
+// FindAlternativeRoutes finds up to maxRoutes alternative loopless paths from
+// fromID to toID using Yen's k-shortest paths algorithm, then enriches each
+// segment with queue wait-time estimates and sorts by total journey time.
 func (s *TerminalService) FindAlternativeRoutes(
 	ctx context.Context,
 	fromID, toID uuid.UUID,
@@ -268,6 +292,10 @@ func (s *TerminalService) FindAlternativeRoutes(
 ) ([]AlternativeRoute, error) {
 	if fromID == toID {
 		return nil, ErrSameTerminals
+	}
+
+	if maxRoutes <= 0 {
+		maxRoutes = 3
 	}
 
 	edges, err := s.repo.GetRouteEdges(ctx)
@@ -293,54 +321,96 @@ func (s *TerminalService) FindAlternativeRoutes(
 		return nil, fmt.Errorf("failed to validate destination terminal: %w", err)
 	}
 
-	// Find the shortest path first
-	shortest := findShortestPath(edges, fromID, toID)
+	// Find the shortest loopless path first
+	shortest := findShortestPath(edges, fromID, toID, nil, nil)
 	if shortest == nil {
 		return nil, ErrNoRouteFound
 	}
 
-	// Collect candidate paths using a simplified Yen's k-shortest paths:
-	// for each edge in the shortest path, remove it and re-run Dijkstra.
+	// Yen's k-shortest loopless paths algorithm
 	type candidate struct {
-		path []RouteEdge
-		key  string
+		path       []RouteEdge
+		key        string
+		travelTime int
 	}
 	seen := make(map[string]bool)
-	var candidates []candidate
+	shortestKey := pathKey(shortest)
+	seen[shortestKey] = true
 
-	// Add the shortest path
-	sk := pathKey(shortest)
-	seen[sk] = true
-	candidates = append(candidates, candidate{path: shortest, key: sk})
+	accepted := []candidate{
+		{path: shortest, key: shortestKey, travelTime: sumTravelTime(shortest)},
+	}
+	var pool []candidate
 
-	// For each edge in the shortest path, find an alternative that avoids it
-	for i := 0; i < len(shortest); i++ {
-		removed := make([]RouteEdge, 0, len(edges)-1)
-		for _, e := range edges {
-			if edgeKey(e) == edgeKey(shortest[i]) {
+	candidateLimit := maxRoutes * 2
+
+	for k := 1; k < candidateLimit; k++ {
+		prevPath := accepted[k-1].path
+
+		for i := 0; i < len(prevPath); i++ {
+			spurNode := prevPath[i].FromTerminalID
+			rootPath := prevPath[:i]
+			rootKey := pathKey(rootPath)
+
+			blockedEdges := make(map[string]bool)
+			for _, a := range accepted {
+				if len(a.path) > i && pathKey(a.path[:i]) == rootKey {
+					blockedEdges[edgeKey(a.path[i])] = true
+				}
+			}
+
+			blockedNodes := make(map[uuid.UUID]bool)
+			for _, re := range rootPath {
+				blockedNodes[re.FromTerminalID] = true
+			}
+
+			spurPath := findShortestPath(edges, spurNode, toID, blockedNodes, blockedEdges)
+			if spurPath == nil {
 				continue
 			}
-			removed = append(removed, e)
-		}
-		alt := findShortestPath(removed, fromID, toID)
-		if alt != nil {
-			ak := pathKey(alt)
-			if !seen[ak] {
-				seen[ak] = true
-				candidates = append(candidates, candidate{path: alt, key: ak})
+
+			totalPath := make([]RouteEdge, 0, len(rootPath)+len(spurPath))
+			totalPath = append(totalPath, rootPath...)
+			totalPath = append(totalPath, spurPath...)
+
+			tk := pathKey(totalPath)
+			if !seen[tk] {
+				seen[tk] = true
+				pool = append(pool, candidate{
+					path:       totalPath,
+					key:        tk,
+					travelTime: sumTravelTime(totalPath),
+				})
 			}
 		}
+
+		if len(pool) == 0 {
+			break
+		}
+
+		sort.Slice(pool, func(i, j int) bool {
+			if pool[i].travelTime != pool[j].travelTime {
+				return pool[i].travelTime < pool[j].travelTime
+			}
+			if len(pool[i].path) != len(pool[j].path) {
+				return len(pool[i].path) < len(pool[j].path)
+			}
+			return pool[i].key < pool[j].key
+		})
+
+		accepted = append(accepted, pool[0])
+		pool = pool[1:]
 	}
 
-	// Build AlternativeRoute for each candidate, compute totals
+	// Build AlternativeRoute for each accepted path, enrich with queue estimates
 	type scoredRoute struct {
 		route AlternativeRoute
 		total int
 	}
-	var scored []scoredRoute
+	scored := make([]scoredRoute, 0, len(accepted))
 
-	for _, c := range candidates {
-		var segs []RouteSegment
+	for _, c := range accepted {
+		segs := make([]RouteSegment, 0, len(c.path))
 		totalTravel := 0
 		totalWait := 0
 
@@ -366,25 +436,27 @@ func (s *TerminalService) FindAlternativeRoutes(
 		}
 
 		route := AlternativeRoute{
-			RouteID:                 c.key,
-			TotalTravelTimeMinutes:  totalTravel,
+			RouteID:                   c.key,
+			TotalTravelTimeMinutes:    totalTravel,
 			TotalEstimatedWaitMinutes: totalWait,
-			TotalTimeMinutes:        totalTravel + totalWait,
-			Segments:                segs,
-			HopCount:                len(segs),
+			TotalTimeMinutes:          totalTravel + totalWait,
+			Segments:                  segs,
+			HopCount:                  len(segs),
 		}
 		scored = append(scored, scoredRoute{route: route, total: route.TotalTimeMinutes})
 	}
 
-	// Sort by total time (travel + wait) ascending
+	// Sort by total time (travel + wait) ascending with deterministic tie-breakers
 	sort.Slice(scored, func(i, j int) bool {
-		return scored[i].total < scored[j].total
+		if scored[i].total != scored[j].total {
+			return scored[i].total < scored[j].total
+		}
+		if scored[i].route.HopCount != scored[j].route.HopCount {
+			return scored[i].route.HopCount < scored[j].route.HopCount
+		}
+		return scored[i].route.RouteID < scored[j].route.RouteID
 	})
 
-	// Limit to maxRoutes
-	if maxRoutes <= 0 {
-		maxRoutes = 3
-	}
 	if len(scored) > maxRoutes {
 		scored = scored[:maxRoutes]
 	}

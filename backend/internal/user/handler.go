@@ -1,17 +1,21 @@
 package user
 
 import (
-	"time"
 	"encoding/json"
+	"errors"
 	"net/http"
+	"strings"
+	"time"
 
-	"github.com/google/uuid"
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
 )
 
 // RegisterHandler handles user registration
 func RegisterHandler(userService *UserService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		defer r.Body.Close()
+
 		var req struct {
 			Email    string `json:"email"`
 			Password string `json:"password"`
@@ -22,6 +26,7 @@ func RegisterHandler(userService *UserService) http.HandlerFunc {
 			return
 		}
 
+		req.Email = strings.TrimSpace(req.Email)
 		if req.Email == "" || req.Password == "" {
 			http.Error(w, "Email and password are required", http.StatusBadRequest)
 			return
@@ -29,8 +34,7 @@ func RegisterHandler(userService *UserService) http.HandlerFunc {
 
 		id, err := userService.RegisterUser(r.Context(), req.Email, req.Password)
 		if err != nil {
-			// Check if it's a duplicate email error
-			if err.Error() == "failed to create user: user with this email already exists" {
+			if errors.Is(err, ErrUserAlreadyExists) {
 				http.Error(w, "Email already registered", http.StatusConflict)
 				return
 			}
@@ -49,6 +53,8 @@ func RegisterHandler(userService *UserService) http.HandlerFunc {
 // LoginHandler handles user login
 func LoginHandler(userService *UserService, jwtSecret []byte) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		defer r.Body.Close()
+
 		var req struct {
 			Email    string `json:"email"`
 			Password string `json:"password"`
@@ -59,6 +65,7 @@ func LoginHandler(userService *UserService, jwtSecret []byte) http.HandlerFunc {
 			return
 		}
 
+		req.Email = strings.TrimSpace(req.Email)
 		if req.Email == "" || req.Password == "" {
 			http.Error(w, "Email and password are required", http.StatusBadRequest)
 			return
@@ -108,7 +115,7 @@ func MeHandler(userService *UserService) http.HandlerFunc {
 
 		user, err := userService.GetUserByID(r.Context(), userID)
 		if err != nil {
-			if err == ErrUserNotFound {
+			if errors.Is(err, ErrUserNotFound) {
 				http.Error(w, "User not found", http.StatusNotFound)
 				return
 			}
@@ -119,13 +126,13 @@ func MeHandler(userService *UserService) http.HandlerFunc {
 		// Return user data without password
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]interface{}{
-			"id":        user.ID,
-			"email":     user.Email,
-			"created_at": user.CreatedAt,
-			"is_active": user.IsActive,
+			"id":               user.ID,
+			"email":            user.Email,
+			"created_at":       user.CreatedAt,
+			"is_active":        user.IsActive,
 			"reputation_score": user.ReputationScore,
-			"report_count": user.ReportCount,
-			"accuracy_rate": user.AccuracyRate,
+			"report_count":     user.ReportCount,
+			"accuracy_rate":    user.AccuracyRate,
 		})
 	}
 }
