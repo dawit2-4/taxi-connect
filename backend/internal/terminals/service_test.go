@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -453,4 +454,107 @@ func TestFindAlternativeRoutes_ExpandsCandidatePoolToMaxRoutesTimesTwoAndReranks
 	assert.Equal(t, h4, routes[1].Segments[0].ToTerminalID)
 	assert.Equal(t, 30, routes[2].TotalTimeMinutes)
 	assert.Equal(t, h1, routes[2].Segments[0].ToTerminalID)
+}
+
+// TestTerminalService_RepositorySentinelErrorsSurfaceAsSentinels pins the
+// contract the duplicate-sentinel bug broke: the Postgres repository must
+// return the terminals package's own sentinel errors (wrapping them exactly
+// as the repository code does), and the service must surface them via
+// errors.Is so the HTTP layer can map them to 404/409. Before the fix the
+// repository defined its own identical-message copies, the service's
+// errors.Is checks never matched, and real 404/409s became 500s; the mocks
+// hid it because they returned the service's vars. Each case below feeds
+// the mock exactly what the real repository returns for that failure.
+func TestTerminalService_RepositorySentinelErrorsSurfaceAsSentinels(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("GetTerminal maps a bare repo not-found to ErrTerminalNotFound", func(t *testing.T) {
+		repo := &mockTerminalRepo{}
+		id := uuid.New()
+		// Exactly what postgresTerminalRepository.GetByID returns on sql.ErrNoRows.
+		repo.On("GetByID", ctx, id).Return(nil, ErrTerminalNotFound)
+		svc := NewTerminalService(repo)
+
+		_, err := svc.GetTerminal(ctx, id)
+		require.Error(t, err)
+		assert.ErrorIs(t, err, ErrTerminalNotFound)
+		repo.AssertExpectations(t)
+	})
+
+	t.Run("GetTerminalByName maps a bare repo not-found to ErrTerminalNotFound", func(t *testing.T) {
+		repo := &mockTerminalRepo{}
+		// Exactly what postgresTerminalRepository.GetByName returns on sql.ErrNoRows.
+		repo.On("GetByName", ctx, "Bole").Return(nil, ErrTerminalNotFound)
+		svc := NewTerminalService(repo)
+
+		_, err := svc.GetTerminalByName(ctx, "Bole")
+		require.Error(t, err)
+		assert.ErrorIs(t, err, ErrTerminalNotFound)
+		repo.AssertExpectations(t)
+	})
+
+	t.Run("CreateTerminal maps a wrapped repo duplicate-name error to ErrDuplicateTerminalName", func(t *testing.T) {
+		repo := &mockTerminalRepo{}
+		terminal := Terminal{Name: "Bole", Location: "POINT(38.8000 8.9667)"}
+		// Exactly what postgresTerminalRepository.Create returns on a 23505 unique violation.
+		repo.On("Create", ctx, terminal).Return(uuid.New(), fmt.Errorf("%w: %s", ErrDuplicateTerminalName, terminal.Name))
+		svc := NewTerminalService(repo)
+
+		_, err := svc.CreateTerminal(ctx, terminal)
+		require.Error(t, err)
+		assert.ErrorIs(t, err, ErrDuplicateTerminalName)
+		repo.AssertExpectations(t)
+	})
+
+	t.Run("UpdateTerminal maps wrapped duplicate-name and bare not-found errors", func(t *testing.T) {
+		terminal := Terminal{ID: uuid.New(), Name: "Bole", Location: "POINT(38.8000 8.9667)"}
+
+		repo := &mockTerminalRepo{}
+		// Exactly what postgresTerminalRepository.Update returns on a 23505 unique violation.
+		repo.On("Update", ctx, terminal).Return(fmt.Errorf("%w: %s", ErrDuplicateTerminalName, terminal.Name)).Once()
+		svc := NewTerminalService(repo)
+
+		err := svc.UpdateTerminal(ctx, terminal)
+		require.Error(t, err)
+		assert.ErrorIs(t, err, ErrDuplicateTerminalName)
+		repo.AssertExpectations(t)
+
+		repo2 := &mockTerminalRepo{}
+		// Exactly what postgresTerminalRepository.Update returns when no row is affected.
+		repo2.On("Update", ctx, terminal).Return(ErrTerminalNotFound).Once()
+		svc2 := NewTerminalService(repo2)
+
+		err = svc2.UpdateTerminal(ctx, terminal)
+		require.Error(t, err)
+		assert.ErrorIs(t, err, ErrTerminalNotFound)
+		repo2.AssertExpectations(t)
+	})
+
+	t.Run("DeleteTerminal maps a bare repo not-found to ErrTerminalNotFound", func(t *testing.T) {
+		repo := &mockTerminalRepo{}
+		id := uuid.New()
+		// Exactly what postgresTerminalRepository.Delete returns when no row is affected.
+		repo.On("Delete", ctx, id).Return(ErrTerminalNotFound)
+		svc := NewTerminalService(repo)
+
+		err := svc.DeleteTerminal(ctx, id)
+		require.Error(t, err)
+		assert.ErrorIs(t, err, ErrTerminalNotFound)
+		repo.AssertExpectations(t)
+	})
+
+	t.Run("FindAlternativeRoutes maps a wrapped origin not-found to ErrTerminalNotFound", func(t *testing.T) {
+		meg, _, _, _, _, _, edges := makeSeedLikeNetwork()
+		origin := uuid.New() // unknown to the repository
+		repo := &mockTerminalRepo{}
+		repo.On("GetRouteEdges", mock.Anything).Return(edges, nil)
+		// A repo GetByID failure wrapped with context, as a caller would see it.
+		repo.On("GetByID", mock.Anything, origin).Return(nil, fmt.Errorf("failed to get terminal: %w", ErrTerminalNotFound))
+		svc := NewTerminalService(repo)
+
+		_, err := svc.FindAlternativeRoutes(ctx, origin, meg, 3, nil)
+		require.Error(t, err)
+		assert.ErrorIs(t, err, ErrTerminalNotFound)
+		repo.AssertExpectations(t)
+	})
 }

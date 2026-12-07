@@ -9,7 +9,10 @@ import (
 	"testing"
 	"time"
 
+	terminaldomain "taxi-connect/backend/internal/terminals"
+
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -22,6 +25,8 @@ type recordedQuery struct {
 type stubConnector struct {
 	recorded *[]recordedQuery
 	rows     *stubRows
+	// err, when set, is returned from QueryContext instead of rows.
+	err error
 }
 
 func (c *stubConnector) Connect(context.Context) (driver.Conn, error) {
@@ -36,6 +41,9 @@ func (c *stubConn) Close() error                        { return nil }
 func (c *stubConn) Begin() (driver.Tx, error)           { return nil, errors.New("not implemented") }
 func (c *stubConn) QueryContext(_ context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
 	*c.connector.recorded = append(*c.connector.recorded, recordedQuery{query: query, args: args})
+	if c.connector.err != nil {
+		return nil, c.connector.err
+	}
 	return c.connector.rows, nil
 }
 
@@ -108,4 +116,97 @@ func TestPostgresTerminalRepository_EdgeExists(t *testing.T) {
 	assert.Contains(t, recorded[0].query, "FROM route_edges")
 	assert.Equal(t, fromID.String(), recorded[0].args[0].Value)
 	assert.Equal(t, toID.String(), recorded[0].args[1].Value)
+}
+
+// TestPostgresTerminalRepository_ErrorsAreTerminalsPackageSentinels is the
+// regression test for the duplicate-sentinel bug: the repository used to
+// define its own copies of the terminals package's sentinel errors, so
+// errors.Is checks in the service layer never matched the errors the real
+// Postgres repository returned and real 404/409s became 500s. These
+// assertions fail against the old code (same message, different identity)
+// and pass only when the repository returns the terminals package's
+// sentinels. The stub driver stands in for Postgres: empty rows produce
+// sql.ErrNoRows, and a *pgconn.PgError with code 23505 stands in for a
+// unique-violation from the database.
+func TestPostgresTerminalRepository_ErrorsAreTerminalsPackageSentinels(t *testing.T) {
+	terminalColumns := []string{"id", "name", "location", "created_at", "updated_at"}
+
+	t.Run("GetByID on a missing terminal returns the terminals sentinel", func(t *testing.T) {
+		var recorded []recordedQuery
+		db := sql.OpenDB(&stubConnector{
+			recorded: &recorded,
+			rows: &stubRows{
+				columns: terminalColumns,
+				data:    [][]driver.Value{},
+			},
+		})
+		defer db.Close()
+
+		repo := NewPostgresTerminalRepository(db)
+		_, err := repo.GetByID(context.Background(), uuid.New())
+		require.Error(t, err)
+		assert.ErrorIs(t, err, terminaldomain.ErrTerminalNotFound)
+	})
+
+	t.Run("GetByName on a missing terminal returns the terminals sentinel", func(t *testing.T) {
+		var recorded []recordedQuery
+		db := sql.OpenDB(&stubConnector{
+			recorded: &recorded,
+			rows: &stubRows{
+				columns: terminalColumns,
+				data:    [][]driver.Value{},
+			},
+		})
+		defer db.Close()
+
+		repo := NewPostgresTerminalRepository(db)
+		_, err := repo.GetByName(context.Background(), "Bole")
+		require.Error(t, err)
+		assert.ErrorIs(t, err, terminaldomain.ErrTerminalNotFound)
+	})
+
+	t.Run("Create with a duplicate name returns the terminals sentinel", func(t *testing.T) {
+		var recorded []recordedQuery
+		db := sql.OpenDB(&stubConnector{
+			recorded: &recorded,
+			err: &pgconn.PgError{
+				Code:    "23505",
+				Message: `duplicate key value violates unique constraint "terminals_name_key"`,
+			},
+		})
+		defer db.Close()
+
+		repo := NewPostgresTerminalRepository(db)
+		_, err := repo.Create(context.Background(), terminaldomain.Terminal{
+			Name:     "Bole",
+			Location: "POINT(38.8000 8.9667)",
+		})
+		require.Error(t, err)
+		assert.ErrorIs(t, err, terminaldomain.ErrDuplicateTerminalName)
+	})
+
+	t.Run("Create with an empty name returns the terminals sentinel", func(t *testing.T) {
+		var recorded []recordedQuery
+		db := sql.OpenDB(&stubConnector{recorded: &recorded})
+		defer db.Close()
+
+		repo := NewPostgresTerminalRepository(db)
+		_, err := repo.Create(context.Background(), terminaldomain.Terminal{
+			Name:     "",
+			Location: "POINT(38.8000 8.9667)",
+		})
+		require.Error(t, err)
+		assert.ErrorIs(t, err, terminaldomain.ErrEmptyName)
+	})
+
+	t.Run("FindNearby with a non-positive radius returns the terminals sentinel", func(t *testing.T) {
+		var recorded []recordedQuery
+		db := sql.OpenDB(&stubConnector{recorded: &recorded})
+		defer db.Close()
+
+		repo := NewPostgresTerminalRepository(db)
+		_, err := repo.FindNearby(context.Background(), 9.03, 38.74, 0)
+		require.Error(t, err)
+		assert.ErrorIs(t, err, terminaldomain.ErrInvalidRadius)
+	})
 }

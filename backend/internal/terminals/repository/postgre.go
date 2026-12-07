@@ -12,17 +12,9 @@ import (
 	"github.com/jackc/pgx/v5/pgconn" // Required for PostgreSQL-specific error handling
 )
 
-// Custom error types for the terminals repository
-var (
-	ErrTerminalNotFound      = errors.New("terminal not found")
-	ErrDuplicateTerminalName = errors.New("terminal with this name already exists")
-	ErrInvalidLocation       = errors.New("invalid location format")
-	ErrUnexpectedNoRows      = errors.New("unexpected no rows returned")
-	ErrEmptyName             = errors.New("terminal has no name")
-	ErrNameTooLong           = errors.New("name cannot exceed 100 characters")
-	ErrInvalidRadius         = errors.New("radius must be positive")
-	ErrInvalidCoordinates    = errors.New("invalid coordinates: latitude must be [-90,90], longitude [-180,180]")
-)
+// Sentinel errors live in the parent terminals package (terminaldomain);
+// this repository returns those exact values so errors.Is checks in the
+// service layer match. Do not re-define them here.
 
 // postgresTerminalRepository implements TerminalRepository using PostgreSQL/PostGIS
 type postgresTerminalRepository struct {
@@ -40,10 +32,10 @@ func NewPostgresTerminalRepository(db *sql.DB) terminaldomain.TerminalRepository
 func (r *postgresTerminalRepository) Create(ctx context.Context, terminal terminaldomain.Terminal) (uuid.UUID, error) {
 	// Basic validation (could also be done in service layer)
 	if terminal.Name == "" {
-		return uuid.Nil, ErrEmptyName
+		return uuid.Nil, terminaldomain.ErrEmptyName
 	}
 	if len(terminal.Name) > 100 {
-		return uuid.Nil, ErrNameTooLong
+		return uuid.Nil, terminaldomain.ErrNameTooLong
 	}
 
 	var id uuid.UUID
@@ -60,11 +52,11 @@ func (r *postgresTerminalRepository) Create(ctx context.Context, terminal termin
 		// Handle specific PostgreSQL error types
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
-			return uuid.Nil, ErrUnexpectedNoRows
+			return uuid.Nil, terminaldomain.ErrUnexpectedNoRows
 		case isUniqueViolation(err):
-			return uuid.Nil, fmt.Errorf("%w: %s", ErrDuplicateTerminalName, terminal.Name)
+			return uuid.Nil, fmt.Errorf("%w: %s", terminaldomain.ErrDuplicateTerminalName, terminal.Name)
 		case isInvalidInput(err):
-			return uuid.Nil, fmt.Errorf("%w: %v", ErrInvalidLocation, err)
+			return uuid.Nil, fmt.Errorf("%w: %v", terminaldomain.ErrInvalidLocation, err)
 		default:
 			return uuid.Nil, fmt.Errorf("failed to create terminal: %w", err)
 		}
@@ -86,7 +78,7 @@ func (r *postgresTerminalRepository) GetByID(ctx context.Context, id uuid.UUID) 
 	if err != nil {
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
-			return nil, ErrTerminalNotFound
+			return nil, terminaldomain.ErrTerminalNotFound
 		default:
 			return nil, fmt.Errorf("failed to get terminal: %w", err)
 		}
@@ -107,7 +99,7 @@ func (r *postgresTerminalRepository) GetByName(ctx context.Context, name string)
 	if err != nil {
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
-			return nil, ErrTerminalNotFound
+			return nil, terminaldomain.ErrTerminalNotFound
 		default:
 			return nil, fmt.Errorf("failed to get terminal by name: %w", err)
 		}
@@ -148,10 +140,10 @@ func (r *postgresTerminalRepository) List(ctx context.Context) ([]terminaldomain
 func (r *postgresTerminalRepository) Update(ctx context.Context, terminal terminaldomain.Terminal) error {
 	// Basic validation
 	if terminal.Name == "" {
-		return ErrEmptyName
+		return terminaldomain.ErrEmptyName
 	}
 	if len(terminal.Name) > 100 {
-		return ErrNameTooLong
+		return terminaldomain.ErrNameTooLong
 	}
 
 	result, err := r.db.ExecContext(ctx,
@@ -166,9 +158,9 @@ func (r *postgresTerminalRepository) Update(ctx context.Context, terminal termin
 	if err != nil {
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
-			return ErrTerminalNotFound
+			return terminaldomain.ErrTerminalNotFound
 		case isUniqueViolation(err):
-			return fmt.Errorf("%w: %s", ErrDuplicateTerminalName, terminal.Name)
+			return fmt.Errorf("%w: %s", terminaldomain.ErrDuplicateTerminalName, terminal.Name)
 		default:
 			return fmt.Errorf("failed to update terminal: %w", err)
 		}
@@ -179,7 +171,7 @@ func (r *postgresTerminalRepository) Update(ctx context.Context, terminal termin
 		return fmt.Errorf("failed to check rows affected: %w", err)
 	}
 	if rowsAffected == 0 {
-		return ErrTerminalNotFound
+		return terminaldomain.ErrTerminalNotFound
 	}
 
 	return nil
@@ -201,7 +193,7 @@ func (r *postgresTerminalRepository) Delete(ctx context.Context, id uuid.UUID) e
 		return fmt.Errorf("failed to check rows affected: %w", err)
 	}
 	if rowsAffected == 0 {
-		return ErrTerminalNotFound
+		return terminaldomain.ErrTerminalNotFound
 	}
 
 	return nil
@@ -209,12 +201,12 @@ func (r *postgresTerminalRepository) Delete(ctx context.Context, id uuid.UUID) e
 
 // FindNearby returns terminals within a specified distance (meters) of a point
 // Uses ST_DWithin for efficient radius-based search
-func (r *postgresTerminalRepository) FindNearby(ctx context.Context, latitude, longitude, radiusMeters float64) ([]terminaldomain.Terminal, error) {	// Validate inputs before hitting the database
+func (r *postgresTerminalRepository) FindNearby(ctx context.Context, latitude, longitude, radiusMeters float64) ([]terminaldomain.Terminal, error) { // Validate inputs before hitting the database
 	if radiusMeters <= 0 {
-		return nil, ErrInvalidRadius
+		return nil, terminaldomain.ErrInvalidRadius
 	}
 	if latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180 {
-		return nil, ErrInvalidCoordinates
+		return nil, terminaldomain.ErrInvalidCoordinates
 	}
 
 	rows, err := r.db.QueryContext(ctx,
