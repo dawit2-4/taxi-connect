@@ -1,5 +1,5 @@
  -- Terminals table
-  CREATE TABLE terminals (
+  CREATE TABLE IF NOT EXISTS terminals (
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
       name VARCHAR(100) NOT NULL UNIQUE,
       location GEOGRAPHY(Point, 4326) NOT NULL,
@@ -8,7 +8,7 @@
   );
 
   -- Directional route edges table
-  CREATE TABLE route_edges (
+  CREATE TABLE IF NOT EXISTS route_edges (
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
       from_terminal_id UUID NOT NULL REFERENCES terminals(id) ON DELETE RESTRICT,
       to_terminal_id UUID NOT NULL REFERENCES terminals(id) ON DELETE RESTRICT,
@@ -19,6 +19,6 @@
   );
 
   -- Indexes for foreign keys (optional but helpful for query performance)
-  CREATE INDEX idx_route_edges_from ON route_edges(from_terminal_id);
-  CREATE INDEX idx_route_edges_to ON route_edges(to_terminal_id);
+  CREATE INDEX IF NOT EXISTS idx_route_edges_from ON route_edges(from_terminal_id);
+  CREATE INDEX IF NOT EXISTS idx_route_edges_to ON route_edges(to_terminal_id);
   

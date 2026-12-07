@@ -1,5 +1,5 @@
 
-CREATE TABLE queue_reports (
+CREATE TABLE IF NOT EXISTS queue_reports (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     from_terminal_id UUID NOT NULL,
     to_terminal_id UUID NOT NULL,
@@ -19,12 +19,12 @@ CREATE TABLE queue_reports (
         ON DELETE RESTRICT
 );
 
-CREATE INDEX idx_queue_reports_route_on_queue_reports
+CREATE INDEX IF NOT EXISTS idx_queue_reports_route_on_queue_reports
     ON queue_reports(
         from_terminal_id,
         to_terminal_id,
         reported_at DESC
     );
 
-CREATE INDEX idx_queue_reports_reported_at_on_queue_reports
+CREATE INDEX IF NOT EXISTS idx_queue_reports_reported_at_on_queue_reports
     ON queue_reports(reported_at);
