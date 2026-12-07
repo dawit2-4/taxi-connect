@@ -12,10 +12,19 @@ import (
 	"github.com/gorilla/websocket"
 )
 
+// WebSocketProtocol is the subprotocol a client must offer first when
+// opening /ws/queue/updates, followed by its JWT as a second subprotocol
+// (new WebSocket(url, ["taxi-connect-v1", token])). The token travels in
+// the Sec-WebSocket-Protocol header, never in the URL, so it cannot leak
+// into access or reverse-proxy logs; the 101 response echoes only this
+// protocol name.
+const WebSocketProtocol = "taxi-connect-v1"
+
 var upgrader = websocket.Upgrader{
 	ReadBufferSize:  1024,
 	WriteBufferSize: 1024,
 	CheckOrigin:     allowLocalOrigin,
+	Subprotocols:    []string{WebSocketProtocol},
 }
 
 // allowLocalOrigin permits requests with no Origin header (native/mobile

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -390,41 +389,50 @@ func TestTerminalAdminAuthAndWebSocketAuth(t *testing.T) {
 	expiredToken := craftToken(userID, "admin", time.Now().Add(-time.Hour))
 	assert.Equal(t, http.StatusUnauthorized, doReq(http.MethodPost, "/terminals", terminalBody, expiredToken).Code)
 
-	// WebSocket checks.
+	// WebSocket checks. The token travels as a subprotocol, never in the
+	// URL: new WebSocket(url, ["taxi-connect-v1", token]).
 	wsBase := "ws://" + strings.TrimPrefix(srv.URL, "http://") + "/ws/queue/updates"
-	wsURL := func(token string) string {
-		return wsBase + "?from=" + fromID.String() + "&to=" + toID.String() + "&token=" + url.QueryEscape(token)
+	wsURL := wsBase + "?from=" + fromID.String() + "&to=" + toID.String()
+	dialWS := func(protocols []string, header http.Header) (*websocket.Conn, *http.Response, error) {
+		return (&websocket.Dialer{Subprotocols: protocols}).Dial(wsURL, header)
 	}
-	dialer := websocket.DefaultDialer
 
 	// (c) WS without a token is rejected with 401.
-	_, resp, err := dialer.Dial(wsBase+"?from="+fromID.String()+"&to="+toID.String(), nil)
+	_, resp, err := dialWS(nil, nil)
+	require.Error(t, err)
+	require.NotNil(t, resp)
+	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
+
+	// WS with the wrong protocol name is rejected with 401.
+	_, resp, err = dialWS([]string{"other-protocol", userToken}, nil)
 	require.Error(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
 
 	// (d) WS with a malformed token is rejected with 401.
-	_, resp, err = dialer.Dial(wsURL("invalid.jwt.token"), nil)
+	_, resp, err = dialWS([]string{"taxi-connect-v1", "invalid.jwt.token"}, nil)
 	require.Error(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
 
 	// (e) WS with an expired token is rejected with 401.
-	_, resp, err = dialer.Dial(wsURL(expiredToken), nil)
+	_, resp, err = dialWS([]string{"taxi-connect-v1", expiredToken}, nil)
 	require.Error(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
 
-	// (g) WS with a valid regular-user token connects (no Origin header).
-	conn, resp, err := dialer.Dial(wsURL(userToken), nil)
+	// (g) WS with a valid regular-user token connects (no Origin header),
+	// and the 101 echoes only the protocol name — never the token.
+	conn, resp, err := dialWS([]string{"taxi-connect-v1", userToken}, nil)
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, http.StatusSwitchingProtocols, resp.StatusCode)
+	assert.Equal(t, "taxi-connect-v1", resp.Header.Get("Sec-Websocket-Protocol"))
 	require.NotNil(t, conn)
 	_ = conn.Close()
 
 	// (g) WS with a valid admin token connects too.
-	conn, _, err = dialer.Dial(wsURL(adminToken), nil)
+	conn, _, err = dialWS([]string{"taxi-connect-v1", adminToken}, nil)
 	require.NoError(t, err)
 	require.NotNil(t, conn)
 	_ = conn.Close()
@@ -432,7 +440,7 @@ func TestTerminalAdminAuthAndWebSocketAuth(t *testing.T) {
 	// (h) WS with a disallowed Origin is rejected with 403.
 	disallowedHeader := http.Header{}
 	disallowedHeader.Set("Origin", "http://evil.example.com")
-	_, resp, err = dialer.Dial(wsURL(userToken), disallowedHeader)
+	_, resp, err = dialWS([]string{"taxi-connect-v1", userToken}, disallowedHeader)
 	require.Error(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, http.StatusForbidden, resp.StatusCode)
@@ -440,10 +448,100 @@ func TestTerminalAdminAuthAndWebSocketAuth(t *testing.T) {
 	// A localhost Origin is allowed.
 	localHeader := http.Header{}
 	localHeader.Set("Origin", "http://localhost:8081")
-	conn, resp, err = dialer.Dial(wsURL(userToken), localHeader)
+	conn, resp, err = dialWS([]string{"taxi-connect-v1", userToken}, localHeader)
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	assert.Equal(t, http.StatusSwitchingProtocols, resp.StatusCode)
 	require.NotNil(t, conn)
 	_ = conn.Close()
+}
+
+// TestAdminAuthorizationUsesCurrentDatabaseRole proves admin authorization
+// reads the CURRENT database role, not the JWT claim: a token issued while
+// a user was admin must stop working after demotion, and a token issued
+// while a user was regular must start working after promotion.
+func TestAdminAuthorizationUsesCurrentDatabaseRole(t *testing.T) {
+	userRepo := newInMemoryUserRepo()
+	userSvc := userpkg.NewUserService(userRepo)
+
+	fromID := uuid.New()
+	termRepo := &stubTerminalRepo{
+		ids: map[uuid.UUID]terminals.Terminal{
+			fromID: {ID: fromID, Name: "Megenagna"},
+		},
+	}
+	termSvc := terminals.NewTerminalService(termRepo)
+	termHandler := terminals.NewTerminalHandler(termSvc, nil)
+
+	cm := queue.NewConnectionManager()
+	qSvc := queue.NewQueueService(&stubQueueRepo{}, userRepo, termRepo, &queue.SimpleQueueNotifier{ConnMgr: cm})
+	qHandler := queue.NewQueueHandler(qSvc, cm)
+
+	jwtSecret := []byte("unit-test-jwt-secret-key-at-least-32-bytes")
+	mux := newRouter(termHandler, qHandler, userSvc, userRepo, jwtSecret)
+
+	doReq := func(method, path, body, token string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+
+	login := func(email, password string) string {
+		t.Helper()
+		payload, err := json.Marshal(map[string]string{"email": email, "password": password})
+		require.NoError(t, err)
+		rec := doReq(http.MethodPost, "/auth/login", string(payload), "")
+		require.Equal(t, http.StatusOK, rec.Code, "login for %s", email)
+		var resp map[string]string
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+		require.NotEmpty(t, resp["token"])
+		return resp["token"]
+	}
+
+	setRole := func(email, role string) {
+		t.Helper()
+		stored, err := userRepo.GetUserByEmail(context.Background(), email)
+		require.NoError(t, err)
+		stored.Role = role
+		require.NoError(t, userRepo.UpdateUser(context.Background(), *stored))
+	}
+
+	terminalBody := `{"name":"New Terminal","location":"POINT(38.8000 8.9667)"}`
+
+	// Admin user, created directly in the repo (production equivalent: SQL
+	// promotion with UPDATE users SET role = 'admin' WHERE email = ...).
+	adminHash, err := auth.HashPassword("adminpass123")
+	require.NoError(t, err)
+	_, err = userRepo.CreateUser(context.Background(), userpkg.User{
+		Email:     "admin@example.com",
+		Password:  adminHash,
+		Role:      "admin",
+		IsActive:  true,
+		CreatedAt: time.Now(),
+	})
+	require.NoError(t, err)
+	adminToken := login("admin@example.com", "adminpass123")
+	// Sanity: the token works while the user is an admin.
+	assert.Equal(t, http.StatusCreated, doReq(http.MethodPost, "/terminals", terminalBody, adminToken).Code)
+
+	// (a) DEMOTION: the stored role becomes "user" but the token still
+	// carries the "admin" claim — the same token must now get 403.
+	setRole("admin@example.com", "user")
+	assert.Equal(t, http.StatusForbidden, doReq(http.MethodPost, "/terminals", terminalBody, adminToken).Code)
+
+	// Regular user, registered through the real endpoint.
+	regBody := `{"email":"user@example.com","password":"userpass123"}`
+	require.Equal(t, http.StatusCreated, doReq(http.MethodPost, "/auth/register", regBody, "").Code)
+	userToken := login("user@example.com", "userpass123")
+	// Sanity: the token is refused while the user is regular.
+	assert.Equal(t, http.StatusForbidden, doReq(http.MethodPost, "/terminals", terminalBody, userToken).Code)
+
+	// (b) PROMOTION: the stored role becomes "admin" but the token still
+	// carries the "user" claim — the same token must now get 201.
+	setRole("user@example.com", "admin")
+	assert.Equal(t, http.StatusCreated, doReq(http.MethodPost, "/terminals", terminalBody, userToken).Code)
 }

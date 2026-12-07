@@ -99,7 +99,11 @@ func JWTMiddleware(userRepo UserRepository, jwtSecret []byte) func(http.Handler)
 				return
 			}
 
-			// 5. Set user ID and role in context
+			// 5. Set user ID and role in context. The role here comes from
+			// the JWT claim and is informational only: admin
+			// authorization (RequireAdmin) re-reads the current role
+			// from the database, so demotion/promotion take effect
+			// without waiting for token expiry.
 			ctx := context.WithValue(r.Context(), UserIDContextKey, userID)
 			ctx = context.WithValue(ctx, UserRoleContextKey, role)
 			r = r.WithContext(ctx)
@@ -111,15 +115,24 @@ func JWTMiddleware(userRepo UserRepository, jwtSecret []byte) func(http.Handler)
 }
 
 // RequireAdmin rejects requests without an authenticated user (401) and
-// requests from authenticated non-admin users (403). It must run inside
-// JWTMiddleware so the user ID and role are already in context.
-func RequireAdmin(next http.Handler) http.Handler {
+// requests from users whose CURRENT database role is not admin (403).
+// Admin authorization reads the role from the database on every call —
+// never from the JWT claim — so demoting (or promoting) a user takes
+// effect immediately, even for tokens issued before the change. Admin
+// writes are rare, so one extra lookup per write is acceptable.
+// It must run inside JWTMiddleware so the user ID is already in context.
+func RequireAdmin(loadRole func(context.Context, uuid.UUID) (string, error), next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Context().Value(UserIDContextKey) == nil {
+		userID, ok := r.Context().Value(UserIDContextKey).(uuid.UUID)
+		if !ok {
 			http.Error(w, "Authentication required", http.StatusUnauthorized)
 			return
 		}
-		role, _ := r.Context().Value(UserRoleContextKey).(string)
+		role, err := loadRole(r.Context(), userID)
+		if err != nil {
+			http.Error(w, "Authentication required", http.StatusUnauthorized)
+			return
+		}
 		if role != "admin" {
 			http.Error(w, "Admin access required", http.StatusForbidden)
 			return
