@@ -10,6 +10,13 @@ import (
 	"github.com/google/uuid"
 )
 
+// Context keys set by JWTMiddleware. The string values match the keys the
+// rest of the codebase already uses ("userID" predates this package).
+const (
+	UserIDContextKey   = "userID"
+	UserRoleContextKey = "userRole"
+)
+
 // UserRepository defines the interface for user data access.
 // This is defined here to avoid import cycles with the user package.
 // We use interface{} for the user type to avoid needing to define the actual user struct.
@@ -17,7 +24,50 @@ type UserRepository interface {
 	GetUserByID(ctx context.Context, id uuid.UUID) (interface{}, error)
 }
 
-// JWTMiddleware validates JWT tokens and sets user ID in context
+// ValidateToken parses and validates a JWT and returns the user ID and role
+// from its claims. The role defaults to "user" when the claim is absent
+// (tokens issued before roles existed carry no role claim). Expiry is
+// enforced by the JWT parser. The token value is never included in any
+// returned error or log message.
+func ValidateToken(tokenString string, jwtSecret []byte) (uuid.UUID, string, error) {
+	token, err := jwt.Parse(tokenString, func(token *jwt.Token) (interface{}, error) {
+		// Validate signing method
+		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
+			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
+		}
+		return jwtSecret, nil
+	})
+	if err != nil {
+		return uuid.Nil, "", fmt.Errorf("Invalid token: %w", err)
+	}
+
+	claims, ok := token.Claims.(jwt.MapClaims)
+	if !ok || !token.Valid {
+		return uuid.Nil, "", fmt.Errorf("Invalid token")
+	}
+
+	// Extract user ID from claims (using "sub" standard claim)
+	userIDStr, ok := claims["sub"].(string)
+	if !ok || userIDStr == "" {
+		return uuid.Nil, "", fmt.Errorf("Invalid token: missing user ID")
+	}
+
+	// Convert user ID string to UUID
+	userID, err := uuid.Parse(userIDStr)
+	if err != nil {
+		return uuid.Nil, "", fmt.Errorf("Invalid token: invalid user ID format")
+	}
+
+	// Role claim is optional; pre-role tokens have none.
+	role, _ := claims["role"].(string)
+	if role == "" {
+		role = "user"
+	}
+
+	return userID, role, nil
+}
+
+// JWTMiddleware validates JWT tokens and sets user ID and role in context
 func JWTMiddleware(userRepo UserRepository, jwtSecret []byte) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -36,52 +86,44 @@ func JWTMiddleware(userRepo UserRepository, jwtSecret []byte) func(http.Handler)
 			}
 			tokenString := parts[1]
 
-			// 3. Parse and validate token
-			token, err := jwt.Parse(tokenString, func(token *jwt.Token) (interface{}, error) {
-				// Validate signing method
-				if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
-					return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
-				}
-				return jwtSecret, nil
-			})
+			// 3. Parse and validate token (shared with the WebSocket path)
+			userID, role, err := ValidateToken(tokenString, jwtSecret)
 			if err != nil {
-				http.Error(w, "Invalid token: "+err.Error(), http.StatusUnauthorized)
+				http.Error(w, err.Error(), http.StatusUnauthorized)
 				return
 			}
 
-			// 4. Extract claims and validate
-			if claims, ok := token.Claims.(jwt.MapClaims); ok && token.Valid {
-				// 5. Extract user ID from claims (using "sub" standard claim)
-				userIDStr, ok := claims["sub"].(string)
-				if !ok || userIDStr == "" {
-					http.Error(w, "Invalid token: missing user ID", http.StatusUnauthorized)
-					return
-				}
-
-				// 6. Convert user ID string to UUID
-				userID, err := uuid.Parse(userIDStr)
-				if err != nil {
-					http.Error(w, "Invalid token: invalid user ID format", http.StatusUnauthorized)
-					return
-				}
-
-				// 7. Verify user exists
-				if _, err := userRepo.GetUserByID(r.Context(), userID); err != nil {
-					http.Error(w, "Invalid token: user not found", http.StatusUnauthorized)
-					return
-				}
-
-				// 8. Set user ID in context
-				ctx := context.WithValue(r.Context(), "userID", userID)
-				r = r.WithContext(ctx)
-
-				// 9. Call next handler
-				next.ServeHTTP(w, r)
+			// 4. Verify user exists
+			if _, err := userRepo.GetUserByID(r.Context(), userID); err != nil {
+				http.Error(w, "Invalid token: user not found", http.StatusUnauthorized)
 				return
 			}
 
-			// 10. Handle invalid token
-			http.Error(w, "Invalid token", http.StatusUnauthorized)
+			// 5. Set user ID and role in context
+			ctx := context.WithValue(r.Context(), UserIDContextKey, userID)
+			ctx = context.WithValue(ctx, UserRoleContextKey, role)
+			r = r.WithContext(ctx)
+
+			// 6. Call next handler
+			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// RequireAdmin rejects requests without an authenticated user (401) and
+// requests from authenticated non-admin users (403). It must run inside
+// JWTMiddleware so the user ID and role are already in context.
+func RequireAdmin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Context().Value(UserIDContextKey) == nil {
+			http.Error(w, "Authentication required", http.StatusUnauthorized)
+			return
+		}
+		role, _ := r.Context().Value(UserRoleContextKey).(string)
+		if role != "admin" {
+			http.Error(w, "Admin access required", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }

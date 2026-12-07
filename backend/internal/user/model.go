@@ -10,7 +10,8 @@ import (
 type User struct {
 	ID        uuid.UUID `json:"id"`
 	Email     string    `json:"email"`
-	Password  string    `json:"-"` // never JSON encode the password
+	Password  string    `json:"-"`    // never JSON encode the password
+	Role      string    `json:"role"` // "user" or "admin"; only admins manage terminals
 	CreatedAt time.Time `json:"created_at"`
 	IsActive  bool      `json:"is_active"`
 	// Reputation fields

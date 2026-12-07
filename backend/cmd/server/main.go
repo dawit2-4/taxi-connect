@@ -120,13 +120,21 @@ func newRouter(
 		_, _ = w.Write([]byte("OK"))
 	})
 
+	// Auth middleware (defined before the routes that use it)
+	var userAuthRepo auth.UserRepository = &userRepositoryAdapter{userRepoInstance}
+	jwtMiddleware := auth.JWTMiddleware(userAuthRepo, jwtSecret)
+
 	// Terminal routes
+	// Reads stay public; writes require a valid JWT and the admin role.
+	createTerminalHandler := jwtMiddleware(auth.RequireAdmin(http.HandlerFunc(terminalHandler.CreateTerminalHandler)))
+	updateTerminalHandler := jwtMiddleware(auth.RequireAdmin(http.HandlerFunc(terminalHandler.UpdateTerminalHandler)))
+	deleteTerminalHandler := jwtMiddleware(auth.RequireAdmin(http.HandlerFunc(terminalHandler.DeleteTerminalHandler)))
 	mux.HandleFunc("/terminals", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:
 			terminalHandler.ListTerminalsHandler(w, r)
 		case http.MethodPost:
-			terminalHandler.CreateTerminalHandler(w, r)
+			createTerminalHandler.ServeHTTP(w, r)
 		default:
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		}
@@ -137,9 +145,9 @@ func newRouter(
 		case http.MethodGet:
 			terminalHandler.GetTerminalHandler(w, r)
 		case http.MethodPut:
-			terminalHandler.UpdateTerminalHandler(w, r)
+			updateTerminalHandler.ServeHTTP(w, r)
 		case http.MethodDelete:
-			terminalHandler.DeleteTerminalHandler(w, r)
+			deleteTerminalHandler.ServeHTTP(w, r)
 		default:
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		}
@@ -169,10 +177,6 @@ func newRouter(
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		}
 	})
-
-	// Auth middleware
-	var userAuthRepo auth.UserRepository = &userRepositoryAdapter{userRepoInstance}
-	jwtMiddleware := auth.JWTMiddleware(userAuthRepo, jwtSecret)
 
 	// Authentication routes
 	registerHandler := userRepo.RegisterHandler(userService)
@@ -223,9 +227,31 @@ func newRouter(
 	})
 
 	// WebSocket routes
+	// A valid JWT is required as the ?token= query parameter (browser
+	// WebSocket clients cannot set an Authorization header). The token is
+	// validated with the same helper as the HTTP middleware, before the
+	// upgrade. Any authenticated user may subscribe; only terminal
+	// management is admin-only. The token value is never logged.
+	wsHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		tokenString := r.URL.Query().Get("token")
+		if tokenString == "" {
+			http.Error(w, "Authentication token required", http.StatusUnauthorized)
+			return
+		}
+		userID, _, err := auth.ValidateToken(tokenString, jwtSecret)
+		if err != nil {
+			http.Error(w, "Invalid token", http.StatusUnauthorized)
+			return
+		}
+		if _, err := userAuthRepo.GetUserByID(r.Context(), userID); err != nil {
+			http.Error(w, "Invalid token: user not found", http.StatusUnauthorized)
+			return
+		}
+		queueHandler.QueueWebSocketHandler(w, r)
+	})
 	mux.HandleFunc("/ws/queue/updates", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
-			queueHandler.QueueWebSocketHandler(w, r)
+			wsHandler.ServeHTTP(w, r)
 		} else {
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		}
@@ -253,6 +279,7 @@ func runMigrations(db *sql.DB) error {
 		"migrations/004_create_users.sql",
 		"migrations/005_seed_terminals_and_routes.sql",
 		"migrations/006_queue_reporting_hardening.sql",
+		"migrations/007_add_role_to_users.sql",
 	}
 
 	for _, file := range files {
