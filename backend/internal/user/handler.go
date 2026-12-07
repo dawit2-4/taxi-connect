@@ -77,10 +77,18 @@ func LoginHandler(userService *UserService, jwtSecret []byte) http.HandlerFunc {
 			return
 		}
 
+		// Fetch the user so the token can carry the role.
+		user, err := userService.GetUserByID(r.Context(), userID)
+		if err != nil {
+			http.Error(w, "Failed to load user", http.StatusInternalServerError)
+			return
+		}
+
 		// Generate JWT token
 		token := jwt.New(jwt.SigningMethodHS256)
 		claims := token.Claims.(jwt.MapClaims)
 		claims["sub"] = userID.String()
+		claims["role"] = user.Role
 		claims["iat"] = time.Now().Unix()
 		claims["exp"] = time.Now().Add(time.Hour * 24).Unix() // 24 hour expiration
 
@@ -128,6 +136,7 @@ func MeHandler(userService *UserService) http.HandlerFunc {
 		json.NewEncoder(w).Encode(map[string]interface{}{
 			"id":               user.ID,
 			"email":            user.Email,
+			"role":             user.Role,
 			"created_at":       user.CreatedAt,
 			"is_active":        user.IsActive,
 			"reputation_score": user.ReputationScore,

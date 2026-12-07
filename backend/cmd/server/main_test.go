@@ -6,14 +6,18 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
+	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"taxi-connect/backend/internal/auth"
 	"taxi-connect/backend/internal/queue"
 	"taxi-connect/backend/internal/terminals"
 	userpkg "taxi-connect/backend/internal/user"
@@ -135,8 +139,8 @@ func (s *stubTerminalRepo) GetByName(context.Context, string) (*terminals.Termin
 	return nil, terminals.ErrTerminalNotFound
 }
 func (s *stubTerminalRepo) List(context.Context) ([]terminals.Terminal, error) { return nil, nil }
-func (s *stubTerminalRepo) Update(context.Context, terminals.Terminal) error  { return nil }
-func (s *stubTerminalRepo) Delete(context.Context, uuid.UUID) error           { return nil }
+func (s *stubTerminalRepo) Update(context.Context, terminals.Terminal) error   { return nil }
+func (s *stubTerminalRepo) Delete(context.Context, uuid.UUID) error            { return nil }
 func (s *stubTerminalRepo) FindNearby(context.Context, float64, float64, float64) ([]terminals.Terminal, error) {
 	return nil, nil
 }
@@ -254,4 +258,290 @@ func TestAuthRoutesAndQueueReportProtection(t *testing.T) {
 	recQueueAuth := httptest.NewRecorder()
 	mux.ServeHTTP(recQueueAuth, reqQueueAuth)
 	assert.Equal(t, http.StatusCreated, recQueueAuth.Code)
+}
+
+// TestTerminalAdminAuthAndWebSocketAuth covers Task 3.3: admin-only terminal
+// writes and token-authenticated WebSocket subscriptions.
+func TestTerminalAdminAuthAndWebSocketAuth(t *testing.T) {
+	userRepo := newInMemoryUserRepo()
+	userSvc := userpkg.NewUserService(userRepo)
+
+	fromID := uuid.New()
+	toID := uuid.New()
+	termRepo := &stubTerminalRepo{
+		ids: map[uuid.UUID]terminals.Terminal{
+			fromID: {ID: fromID, Name: "Megenagna"},
+			toID:   {ID: toID, Name: "Bole"},
+		},
+	}
+	termSvc := terminals.NewTerminalService(termRepo)
+	termHandler := terminals.NewTerminalHandler(termSvc, nil)
+
+	cm := queue.NewConnectionManager()
+	qSvc := queue.NewQueueService(&stubQueueRepo{}, userRepo, termRepo, &queue.SimpleQueueNotifier{ConnMgr: cm})
+	qHandler := queue.NewQueueHandler(qSvc, cm)
+
+	jwtSecret := []byte("unit-test-jwt-secret-key-at-least-32-bytes")
+	mux := newRouter(termHandler, qHandler, userSvc, userRepo, jwtSecret)
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	doReq := func(method, path, body, token string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+
+	login := func(email, password string) string {
+		t.Helper()
+		payload, err := json.Marshal(map[string]string{"email": email, "password": password})
+		require.NoError(t, err)
+		rec := doReq(http.MethodPost, "/auth/login", string(payload), "")
+		require.Equal(t, http.StatusOK, rec.Code, "login for %s", email)
+		var resp map[string]string
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+		require.NotEmpty(t, resp["token"])
+		return resp["token"]
+	}
+
+	// Craft a token directly (used for the expired-token cases).
+	craftToken := func(userID uuid.UUID, role string, exp time.Time) string {
+		t.Helper()
+		claims := jwt.MapClaims{
+			"sub":  userID.String(),
+			"role": role,
+			"iat":  time.Now().Unix(),
+			"exp":  exp.Unix(),
+		}
+		tokenString, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(jwtSecret)
+		require.NoError(t, err)
+		return tokenString
+	}
+
+	// (f) Registration with a crafted {"role":"admin"} body still creates a
+	// regular user: RegisterHandler only reads email/password.
+	regBody := `{"email":"user@example.com","password":"userpass123","role":"admin"}`
+	recReg := doReq(http.MethodPost, "/auth/register", regBody, "")
+	require.Equal(t, http.StatusCreated, recReg.Code)
+	var regResp map[string]string
+	require.NoError(t, json.Unmarshal(recReg.Body.Bytes(), &regResp))
+	userID, err := uuid.Parse(regResp["id"])
+	require.NoError(t, err)
+
+	userToken := login("user@example.com", "userpass123")
+
+	recMe := doReq(http.MethodGet, "/auth/me", "", userToken)
+	require.Equal(t, http.StatusOK, recMe.Code)
+	var meResp map[string]interface{}
+	require.NoError(t, json.Unmarshal(recMe.Body.Bytes(), &meResp))
+	assert.Equal(t, "user", meResp["role"], "role injection at registration must be ignored")
+
+	// Admin user, created directly in the repo (production equivalent: SQL
+	// promotion with UPDATE users SET role = 'admin' WHERE email = ...).
+	adminHash, err := auth.HashPassword("adminpass123")
+	require.NoError(t, err)
+	_, err = userRepo.CreateUser(context.Background(), userpkg.User{
+		Email:     "admin@example.com",
+		Password:  adminHash,
+		Role:      "admin",
+		IsActive:  true,
+		CreatedAt: time.Now(),
+	})
+	require.NoError(t, err)
+	adminToken := login("admin@example.com", "adminpass123")
+
+	recMeAdmin := doReq(http.MethodGet, "/auth/me", "", adminToken)
+	require.Equal(t, http.StatusOK, recMeAdmin.Code)
+	var meAdminResp map[string]interface{}
+	require.NoError(t, json.Unmarshal(recMeAdmin.Body.Bytes(), &meAdminResp))
+	assert.Equal(t, "admin", meAdminResp["role"])
+
+	// Public reads stay public without any token.
+	assert.Equal(t, http.StatusOK, doReq(http.MethodGet, "/terminals", "", "").Code)
+	assert.Equal(t, http.StatusOK, doReq(http.MethodGet, "/terminals/"+fromID.String(), "", "").Code)
+
+	terminalBody := `{"name":"New Terminal","location":"POINT(38.8000 8.9667)"}`
+	updateBody := `{"name":"Megenagna Updated","location":"POINT(38.8000 8.9667)"}`
+
+	// (a) Regular user gets 403 on POST, PUT and DELETE.
+	assert.Equal(t, http.StatusForbidden, doReq(http.MethodPost, "/terminals", terminalBody, userToken).Code)
+	assert.Equal(t, http.StatusForbidden, doReq(http.MethodPut, "/terminals/"+fromID.String(), updateBody, userToken).Code)
+	assert.Equal(t, http.StatusForbidden, doReq(http.MethodDelete, "/terminals/"+fromID.String(), "", userToken).Code)
+
+	// (b) Admin gets through.
+	assert.Equal(t, http.StatusCreated, doReq(http.MethodPost, "/terminals", terminalBody, adminToken).Code)
+	assert.Equal(t, http.StatusOK, doReq(http.MethodPut, "/terminals/"+fromID.String(), updateBody, adminToken).Code)
+	assert.Equal(t, http.StatusOK, doReq(http.MethodDelete, "/terminals/"+fromID.String(), "", adminToken).Code)
+
+	// (c) Missing token gives 401 on the write endpoints.
+	assert.Equal(t, http.StatusUnauthorized, doReq(http.MethodPost, "/terminals", terminalBody, "").Code)
+	assert.Equal(t, http.StatusUnauthorized, doReq(http.MethodPut, "/terminals/"+fromID.String(), updateBody, "").Code)
+	assert.Equal(t, http.StatusUnauthorized, doReq(http.MethodDelete, "/terminals/"+fromID.String(), "", "").Code)
+
+	// (d) Malformed token gives 401.
+	assert.Equal(t, http.StatusUnauthorized, doReq(http.MethodPost, "/terminals", terminalBody, "invalid.jwt.token").Code)
+
+	// (e) Expired token gives 401.
+	expiredToken := craftToken(userID, "admin", time.Now().Add(-time.Hour))
+	assert.Equal(t, http.StatusUnauthorized, doReq(http.MethodPost, "/terminals", terminalBody, expiredToken).Code)
+
+	// WebSocket checks. The token travels as a subprotocol, never in the
+	// URL: new WebSocket(url, ["taxi-connect-v1", token]).
+	wsBase := "ws://" + strings.TrimPrefix(srv.URL, "http://") + "/ws/queue/updates"
+	wsURL := wsBase + "?from=" + fromID.String() + "&to=" + toID.String()
+	dialWS := func(protocols []string, header http.Header) (*websocket.Conn, *http.Response, error) {
+		return (&websocket.Dialer{Subprotocols: protocols}).Dial(wsURL, header)
+	}
+
+	// (c) WS without a token is rejected with 401.
+	_, resp, err := dialWS(nil, nil)
+	require.Error(t, err)
+	require.NotNil(t, resp)
+	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
+
+	// WS with the wrong protocol name is rejected with 401.
+	_, resp, err = dialWS([]string{"other-protocol", userToken}, nil)
+	require.Error(t, err)
+	require.NotNil(t, resp)
+	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
+
+	// (d) WS with a malformed token is rejected with 401.
+	_, resp, err = dialWS([]string{"taxi-connect-v1", "invalid.jwt.token"}, nil)
+	require.Error(t, err)
+	require.NotNil(t, resp)
+	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
+
+	// (e) WS with an expired token is rejected with 401.
+	_, resp, err = dialWS([]string{"taxi-connect-v1", expiredToken}, nil)
+	require.Error(t, err)
+	require.NotNil(t, resp)
+	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
+
+	// (g) WS with a valid regular-user token connects (no Origin header),
+	// and the 101 echoes only the protocol name — never the token.
+	conn, resp, err := dialWS([]string{"taxi-connect-v1", userToken}, nil)
+	require.NoError(t, err)
+	require.NotNil(t, resp)
+	assert.Equal(t, http.StatusSwitchingProtocols, resp.StatusCode)
+	assert.Equal(t, "taxi-connect-v1", resp.Header.Get("Sec-Websocket-Protocol"))
+	require.NotNil(t, conn)
+	_ = conn.Close()
+
+	// (g) WS with a valid admin token connects too.
+	conn, _, err = dialWS([]string{"taxi-connect-v1", adminToken}, nil)
+	require.NoError(t, err)
+	require.NotNil(t, conn)
+	_ = conn.Close()
+
+	// (h) WS with a disallowed Origin is rejected with 403.
+	disallowedHeader := http.Header{}
+	disallowedHeader.Set("Origin", "http://evil.example.com")
+	_, resp, err = dialWS([]string{"taxi-connect-v1", userToken}, disallowedHeader)
+	require.Error(t, err)
+	require.NotNil(t, resp)
+	assert.Equal(t, http.StatusForbidden, resp.StatusCode)
+
+	// A localhost Origin is allowed.
+	localHeader := http.Header{}
+	localHeader.Set("Origin", "http://localhost:8081")
+	conn, resp, err = dialWS([]string{"taxi-connect-v1", userToken}, localHeader)
+	require.NoError(t, err)
+	require.NotNil(t, resp)
+	assert.Equal(t, http.StatusSwitchingProtocols, resp.StatusCode)
+	require.NotNil(t, conn)
+	_ = conn.Close()
+}
+
+// TestAdminAuthorizationUsesCurrentDatabaseRole proves admin authorization
+// reads the CURRENT database role, not the JWT claim: a token issued while
+// a user was admin must stop working after demotion, and a token issued
+// while a user was regular must start working after promotion.
+func TestAdminAuthorizationUsesCurrentDatabaseRole(t *testing.T) {
+	userRepo := newInMemoryUserRepo()
+	userSvc := userpkg.NewUserService(userRepo)
+
+	fromID := uuid.New()
+	termRepo := &stubTerminalRepo{
+		ids: map[uuid.UUID]terminals.Terminal{
+			fromID: {ID: fromID, Name: "Megenagna"},
+		},
+	}
+	termSvc := terminals.NewTerminalService(termRepo)
+	termHandler := terminals.NewTerminalHandler(termSvc, nil)
+
+	cm := queue.NewConnectionManager()
+	qSvc := queue.NewQueueService(&stubQueueRepo{}, userRepo, termRepo, &queue.SimpleQueueNotifier{ConnMgr: cm})
+	qHandler := queue.NewQueueHandler(qSvc, cm)
+
+	jwtSecret := []byte("unit-test-jwt-secret-key-at-least-32-bytes")
+	mux := newRouter(termHandler, qHandler, userSvc, userRepo, jwtSecret)
+
+	doReq := func(method, path, body, token string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+
+	login := func(email, password string) string {
+		t.Helper()
+		payload, err := json.Marshal(map[string]string{"email": email, "password": password})
+		require.NoError(t, err)
+		rec := doReq(http.MethodPost, "/auth/login", string(payload), "")
+		require.Equal(t, http.StatusOK, rec.Code, "login for %s", email)
+		var resp map[string]string
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+		require.NotEmpty(t, resp["token"])
+		return resp["token"]
+	}
+
+	setRole := func(email, role string) {
+		t.Helper()
+		stored, err := userRepo.GetUserByEmail(context.Background(), email)
+		require.NoError(t, err)
+		stored.Role = role
+		require.NoError(t, userRepo.UpdateUser(context.Background(), *stored))
+	}
+
+	terminalBody := `{"name":"New Terminal","location":"POINT(38.8000 8.9667)"}`
+
+	// Admin user, created directly in the repo (production equivalent: SQL
+	// promotion with UPDATE users SET role = 'admin' WHERE email = ...).
+	adminHash, err := auth.HashPassword("adminpass123")
+	require.NoError(t, err)
+	_, err = userRepo.CreateUser(context.Background(), userpkg.User{
+		Email:     "admin@example.com",
+		Password:  adminHash,
+		Role:      "admin",
+		IsActive:  true,
+		CreatedAt: time.Now(),
+	})
+	require.NoError(t, err)
+	adminToken := login("admin@example.com", "adminpass123")
+	// Sanity: the token works while the user is an admin.
+	assert.Equal(t, http.StatusCreated, doReq(http.MethodPost, "/terminals", terminalBody, adminToken).Code)
+
+	// (a) DEMOTION: the stored role becomes "user" but the token still
+	// carries the "admin" claim — the same token must now get 403.
+	setRole("admin@example.com", "user")
+	assert.Equal(t, http.StatusForbidden, doReq(http.MethodPost, "/terminals", terminalBody, adminToken).Code)
+
+	// Regular user, registered through the real endpoint.
+	regBody := `{"email":"user@example.com","password":"userpass123"}`
+	require.Equal(t, http.StatusCreated, doReq(http.MethodPost, "/auth/register", regBody, "").Code)
+	userToken := login("user@example.com", "userpass123")
+	// Sanity: the token is refused while the user is regular.
+	assert.Equal(t, http.StatusForbidden, doReq(http.MethodPost, "/terminals", terminalBody, userToken).Code)
+
+	// (b) PROMOTION: the stored role becomes "admin" but the token still
+	// carries the "user" claim — the same token must now get 201.
+	setRole("user@example.com", "admin")
+	assert.Equal(t, http.StatusCreated, doReq(http.MethodPost, "/terminals", terminalBody, userToken).Code)
 }

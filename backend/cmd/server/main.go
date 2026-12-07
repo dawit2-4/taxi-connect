@@ -20,6 +20,7 @@ import (
 	userRepo "taxi-connect/backend/internal/user"
 
 	"github.com/google/uuid"
+	"github.com/gorilla/websocket"
 	_ "github.com/jackc/pgx/v5/stdlib" // Register pgx driver with database/sql
 )
 
@@ -120,13 +121,31 @@ func newRouter(
 		_, _ = w.Write([]byte("OK"))
 	})
 
+	// Auth middleware (defined before the routes that use it)
+	var userAuthRepo auth.UserRepository = &userRepositoryAdapter{userRepoInstance}
+	jwtMiddleware := auth.JWTMiddleware(userAuthRepo, jwtSecret)
+
+	// loadRole reads a user's current role from the database for admin
+	// authorization (see auth.RequireAdmin).
+	loadRole := func(ctx context.Context, id uuid.UUID) (string, error) {
+		u, err := userRepoInstance.GetUserByID(ctx, id)
+		if err != nil {
+			return "", err
+		}
+		return u.Role, nil
+	}
+
 	// Terminal routes
+	// Reads stay public; writes require a valid JWT and the admin role.
+	createTerminalHandler := jwtMiddleware(auth.RequireAdmin(loadRole, http.HandlerFunc(terminalHandler.CreateTerminalHandler)))
+	updateTerminalHandler := jwtMiddleware(auth.RequireAdmin(loadRole, http.HandlerFunc(terminalHandler.UpdateTerminalHandler)))
+	deleteTerminalHandler := jwtMiddleware(auth.RequireAdmin(loadRole, http.HandlerFunc(terminalHandler.DeleteTerminalHandler)))
 	mux.HandleFunc("/terminals", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:
 			terminalHandler.ListTerminalsHandler(w, r)
 		case http.MethodPost:
-			terminalHandler.CreateTerminalHandler(w, r)
+			createTerminalHandler.ServeHTTP(w, r)
 		default:
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		}
@@ -137,9 +156,9 @@ func newRouter(
 		case http.MethodGet:
 			terminalHandler.GetTerminalHandler(w, r)
 		case http.MethodPut:
-			terminalHandler.UpdateTerminalHandler(w, r)
+			updateTerminalHandler.ServeHTTP(w, r)
 		case http.MethodDelete:
-			terminalHandler.DeleteTerminalHandler(w, r)
+			deleteTerminalHandler.ServeHTTP(w, r)
 		default:
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		}
@@ -169,10 +188,6 @@ func newRouter(
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		}
 	})
-
-	// Auth middleware
-	var userAuthRepo auth.UserRepository = &userRepositoryAdapter{userRepoInstance}
-	jwtMiddleware := auth.JWTMiddleware(userAuthRepo, jwtSecret)
 
 	// Authentication routes
 	registerHandler := userRepo.RegisterHandler(userService)
@@ -223,9 +238,35 @@ func newRouter(
 	})
 
 	// WebSocket routes
+	// Authenticate with the Sec-WebSocket-Protocol header: the client
+	// offers the "taxi-connect-v1" protocol followed by its JWT as a
+	// second subprotocol, e.g. new WebSocket(url, ["taxi-connect-v1",
+	// token]). The token is validated with the same helper as the HTTP
+	// middleware, before the upgrade. It never appears in the URL, so it
+	// cannot leak into access or reverse-proxy logs; the 101 response
+	// echoes only the "taxi-connect-v1" protocol name. Any authenticated
+	// user may subscribe; only terminal management is admin-only. The
+	// token value is never logged.
+	wsHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		protocols := websocket.Subprotocols(r)
+		if len(protocols) < 2 || protocols[0] != queue.WebSocketProtocol {
+			http.Error(w, "Authentication token required", http.StatusUnauthorized)
+			return
+		}
+		userID, _, err := auth.ValidateToken(protocols[1], jwtSecret)
+		if err != nil {
+			http.Error(w, "Invalid token", http.StatusUnauthorized)
+			return
+		}
+		if _, err := userAuthRepo.GetUserByID(r.Context(), userID); err != nil {
+			http.Error(w, "Invalid token: user not found", http.StatusUnauthorized)
+			return
+		}
+		queueHandler.QueueWebSocketHandler(w, r)
+	})
 	mux.HandleFunc("/ws/queue/updates", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
-			queueHandler.QueueWebSocketHandler(w, r)
+			wsHandler.ServeHTTP(w, r)
 		} else {
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		}
@@ -253,6 +294,7 @@ func runMigrations(db *sql.DB) error {
 		"migrations/004_create_users.sql",
 		"migrations/005_seed_terminals_and_routes.sql",
 		"migrations/006_queue_reporting_hardening.sql",
+		"migrations/007_add_role_to_users.sql",
 	}
 
 	for _, file := range files {

@@ -103,12 +103,13 @@ func TestPostgresUserRepository_GetUserByID_SelectsAllColumnsAndCreatedAt(t *tes
 		recorded: &recorded,
 		queryHandler: func(query string, args []driver.NamedValue) (driver.Rows, error) {
 			cols := userColumnsFromSelect(query)
-			require.Len(t, cols, 8, "GetUserByID SELECT must return all 8 columns matching Scan")
+			require.Len(t, cols, 9, "GetUserByID SELECT must return all 9 columns matching Scan")
 			require.Contains(t, cols, "created_at")
+			require.Contains(t, cols, "role")
 			return &stubRows{
 				columns: cols,
 				data: [][]driver.Value{
-					{userID.String(), "alice@example.com", "hashed-pw", createdAt, true, 0.85, int64(4), 0.92},
+					{userID.String(), "alice@example.com", "hashed-pw", createdAt, true, 0.85, int64(4), 0.92, "user"},
 				},
 			}, nil
 		},
@@ -127,6 +128,7 @@ func TestPostgresUserRepository_GetUserByID_SelectsAllColumnsAndCreatedAt(t *tes
 	assert.Equal(t, 0.85, got.ReputationScore)
 	assert.Equal(t, 4, got.ReportCount)
 	assert.Equal(t, 0.92, got.AccuracyRate)
+	assert.Equal(t, "user", got.Role)
 	require.Len(t, recorded, 1)
 }
 
@@ -141,7 +143,7 @@ func TestPostgresUserRepository_GetUserByID_NullableAccuracyRateAndNotFound(t *t
 				return &stubRows{
 					columns: cols,
 					data: [][]driver.Value{
-						{userID.String(), "nullable@example.com", "hashed-pw", createdAt, true, 0.0, int64(0), nil},
+						{userID.String(), "nullable@example.com", "hashed-pw", createdAt, true, 0.0, int64(0), nil, "admin"},
 					},
 				}, nil
 			}
@@ -156,6 +158,7 @@ func TestPostgresUserRepository_GetUserByID_NullableAccuracyRateAndNotFound(t *t
 	require.NoError(t, err)
 	assert.Equal(t, 0.0, got.AccuracyRate)
 	assert.True(t, got.CreatedAt.Equal(createdAt))
+	assert.Equal(t, "admin", got.Role)
 
 	_, err = repo.GetUserByID(context.Background(), uuid.New())
 	assert.ErrorIs(t, err, ErrUserNotFound)
@@ -168,13 +171,14 @@ func TestPostgresUserRepository_GetUserByEmail_SelectsAllColumnsAndCreatedAt(t *
 	db := sql.OpenDB(&stubConnector{
 		queryHandler: func(query string, args []driver.NamedValue) (driver.Rows, error) {
 			cols := userColumnsFromSelect(query)
-			require.Len(t, cols, 8, "GetUserByEmail SELECT must return all 8 columns matching Scan")
+			require.Len(t, cols, 9, "GetUserByEmail SELECT must return all 9 columns matching Scan")
 			require.Contains(t, cols, "created_at")
+			require.Contains(t, cols, "role")
 			if len(args) == 1 && args[0].Value == "bob@example.com" {
 				return &stubRows{
 					columns: cols,
 					data: [][]driver.Value{
-						{userID.String(), "bob@example.com", "hashed-pw", createdAt, false, 0.5, int64(2), nil},
+						{userID.String(), "bob@example.com", "hashed-pw", createdAt, false, 0.5, int64(2), nil, "user"},
 					},
 				}, nil
 			}
@@ -191,6 +195,7 @@ func TestPostgresUserRepository_GetUserByEmail_SelectsAllColumnsAndCreatedAt(t *
 	assert.True(t, got.CreatedAt.Equal(createdAt))
 	assert.False(t, got.IsActive)
 	assert.Equal(t, 0.0, got.AccuracyRate)
+	assert.Equal(t, "user", got.Role)
 
 	_, err = repo.GetUserByEmail(context.Background(), "missing@example.com")
 	assert.ErrorIs(t, err, ErrUserNotFound)
@@ -212,8 +217,9 @@ func TestPostgresUserRepository_UpdateUser_AssignsAllFieldsIncludingAccuracyRate
 			assert.Contains(t, query, "reputation_score = $6")
 			assert.Contains(t, query, "report_count = $7")
 			assert.Contains(t, query, "accuracy_rate = $8")
+			assert.Contains(t, query, "role = $9")
 			assert.Contains(t, query, "WHERE id = $1")
-			require.Len(t, args, 8)
+			require.Len(t, args, 9)
 			return driver.RowsAffected(rowsAffected), nil
 		},
 	})
@@ -224,6 +230,7 @@ func TestPostgresUserRepository_UpdateUser_AssignsAllFieldsIncludingAccuracyRate
 		ID:              userID,
 		Email:           "updated@example.com",
 		Password:        "new-hash",
+		Role:            "admin",
 		CreatedAt:       createdAt,
 		IsActive:        true,
 		ReputationScore: 0.9,
@@ -237,8 +244,45 @@ func TestPostgresUserRepository_UpdateUser_AssignsAllFieldsIncludingAccuracyRate
 	assert.Equal(t, userID.String(), recorded[0].args[0].Value)
 	assert.Equal(t, "updated@example.com", recorded[0].args[1].Value)
 	assert.Equal(t, 0.88, recorded[0].args[7].Value)
+	assert.Equal(t, "admin", recorded[0].args[8].Value)
 
 	rowsAffected = 0
 	err = repo.UpdateUser(context.Background(), u)
 	assert.ErrorIs(t, err, ErrUserNotFound)
+}
+
+func TestPostgresUserRepository_CreateUser_InsertsRole(t *testing.T) {
+	createdAt := time.Date(2026, 11, 5, 11, 0, 0, 0, time.UTC)
+	newID := uuid.New()
+	var recorded []recordedQuery
+
+	db := sql.OpenDB(&stubConnector{
+		recorded: &recorded,
+		queryHandler: func(query string, args []driver.NamedValue) (driver.Rows, error) {
+			assert.Contains(t, query, "INSERT INTO users")
+			assert.Contains(t, query, "role")
+			require.Len(t, args, 8)
+			assert.Equal(t, "admin", args[7].Value)
+			return &stubRows{
+				columns: []string{"id"},
+				data:    [][]driver.Value{{newID.String()}},
+			}, nil
+		},
+	})
+	defer db.Close()
+
+	repo := NewPostgresUserRepository(db)
+	id, err := repo.CreateUser(context.Background(), User{
+		Email:           "admin@example.com",
+		Password:        "hashed-pw",
+		Role:            "admin",
+		CreatedAt:       createdAt,
+		IsActive:        true,
+		ReputationScore: 0.0,
+		ReportCount:     0,
+		AccuracyRate:    0.0,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, newID, id)
+	require.Len(t, recorded, 1)
 }

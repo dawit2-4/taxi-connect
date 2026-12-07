@@ -31,10 +31,13 @@ func (s *UserService) RegisterUser(
 		return uuid.Nil, fmt.Errorf("hash password: %w", err)
 	}
 
-	// 2. Create the user.
+	// 2. Create the user. Registration always creates a regular user;
+	// the role is never taken from the request — the first admin is
+	// created by SQL promotion instead.
 	user := User{
 		Email:           email,
 		Password:        hashedPassword,
+		Role:            "user",
 		CreatedAt:       time.Now(),
 		IsActive:        true,
 		ReputationScore: 0.0,

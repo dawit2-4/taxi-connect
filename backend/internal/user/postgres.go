@@ -27,13 +27,13 @@ var (
 	ErrUnexpectedNoRows  = errors.New("unexpected no rows returned")
 )
 
-const userSelectColumns = `id, email, password, created_at, is_active, reputation_score, report_count, accuracy_rate`
+const userSelectColumns = `id, email, password, created_at, is_active, reputation_score, report_count, accuracy_rate, role`
 
 type rowScanner interface {
 	Scan(dest ...interface{}) error
 }
 
-// scanUser scans all 8 user columns consistently and handles nullable accuracy_rate.
+// scanUser scans all 9 user columns consistently and handles nullable accuracy_rate.
 func scanUser(scanner rowScanner) (User, error) {
 	var user User
 	var accuracyRate sql.NullFloat64
@@ -46,6 +46,7 @@ func scanUser(scanner rowScanner) (User, error) {
 		&user.ReputationScore,
 		&user.ReportCount,
 		&accuracyRate,
+		&user.Role,
 	)
 	if err != nil {
 		return User{}, err
@@ -59,10 +60,10 @@ func scanUser(scanner rowScanner) (User, error) {
 func (r *postgresUserRepository) CreateUser(ctx context.Context, user User) (uuid.UUID, error) {
 	var id uuid.UUID
 	err := r.db.QueryRowContext(ctx,
-		`INSERT INTO users (email, password, created_at, is_active, reputation_score, report_count, accuracy_rate)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7)
+		`INSERT INTO users (email, password, created_at, is_active, reputation_score, report_count, accuracy_rate, role)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		 RETURNING id`,
-		user.Email, user.Password, user.CreatedAt, user.IsActive, user.ReputationScore, user.ReportCount, user.AccuracyRate,
+		user.Email, user.Password, user.CreatedAt, user.IsActive, user.ReputationScore, user.ReportCount, user.AccuracyRate, user.Role,
 	).Scan(&id)
 	if err != nil {
 		switch {
@@ -125,9 +126,9 @@ func (r *postgresUserRepository) GetUserByEmail(ctx context.Context, email strin
 func (r *postgresUserRepository) UpdateUser(ctx context.Context, user User) error {
 	result, err := r.db.ExecContext(ctx,
 		`UPDATE users
-		 SET email = $2, password = $3, created_at = $4, is_active = $5, reputation_score = $6, report_count = $7, accuracy_rate = $8
+		 SET email = $2, password = $3, created_at = $4, is_active = $5, reputation_score = $6, report_count = $7, accuracy_rate = $8, role = $9
 		 WHERE id = $1`,
-		user.ID, user.Email, user.Password, user.CreatedAt, user.IsActive, user.ReputationScore, user.ReportCount, user.AccuracyRate,
+		user.ID, user.Email, user.Password, user.CreatedAt, user.IsActive, user.ReputationScore, user.ReportCount, user.AccuracyRate, user.Role,
 	)
 	if err != nil {
 		return fmt.Errorf("failed to update user: %w", err)
