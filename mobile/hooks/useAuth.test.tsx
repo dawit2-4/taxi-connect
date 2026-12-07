@@ -1,0 +1,231 @@
+import React from "react";
+import { act, render, waitFor } from "@testing-library/react-native";
+import { jest, describe, it, expect, beforeEach } from "@jest/globals";
+import { AuthProvider, AuthContextValue, useAuth } from "./useAuth";
+import {
+  AuthSessionExpiredError,
+  AuthUser,
+} from "../services/authService";
+
+jest.mock("../services/authService", () => {
+  const actual = jest.requireActual(
+    "../services/authService",
+  ) as typeof import("../services/authService");
+  return {
+    ...actual,
+    login: jest.fn(),
+    register: jest.fn(),
+    getMe: jest.fn(),
+  };
+});
+
+jest.mock("../services/tokenStorage", () => ({
+  getAuthToken: jest.fn(),
+  saveAuthToken: jest.fn(),
+  clearAuthToken: jest.fn(),
+}));
+
+import {
+  getMe,
+  login as loginRequest,
+  register as registerRequest,
+} from "../services/authService";
+import {
+  clearAuthToken,
+  getAuthToken,
+  saveAuthToken,
+} from "../services/tokenStorage";
+
+const mockedGetMe = getMe as jest.MockedFunction<typeof getMe>;
+const mockedLogin = loginRequest as jest.MockedFunction<typeof loginRequest>;
+const mockedRegister = registerRequest as jest.MockedFunction<typeof registerRequest>;
+const mockedGetAuthToken = getAuthToken as jest.MockedFunction<typeof getAuthToken>;
+const mockedSaveAuthToken = saveAuthToken as jest.MockedFunction<typeof saveAuthToken>;
+const mockedClearAuthToken = clearAuthToken as jest.MockedFunction<typeof clearAuthToken>;
+
+const profile: AuthUser = {
+  id: "user-1",
+  email: "dawit@example.com",
+  role: "user",
+};
+
+let captured: AuthContextValue | null = null;
+
+function Capture() {
+  captured = useAuth();
+  return null;
+}
+
+async function renderProvider() {
+  captured = null;
+  const result = await render(
+    <AuthProvider>
+      <Capture />
+    </AuthProvider>,
+  );
+  return result;
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockedGetAuthToken.mockResolvedValue(null);
+  mockedSaveAuthToken.mockResolvedValue(undefined);
+  mockedClearAuthToken.mockResolvedValue(undefined);
+  mockedGetMe.mockResolvedValue(profile);
+  mockedLogin.mockResolvedValue("jwt-token");
+  mockedRegister.mockResolvedValue("user-1");
+});
+
+describe("useAuth session restore", () => {
+  it("restores the session when a stored token is accepted by /auth/me", async () => {
+    mockedGetAuthToken.mockResolvedValue("stored-token");
+
+    const { unmount } = await renderProvider();
+
+    await waitFor(() => {
+      expect(captured?.status).toBe("authenticated");
+    });
+    expect(captured?.user).toEqual(profile);
+    expect(captured?.token).toBe("stored-token");
+    expect(mockedGetMe).toHaveBeenCalledWith("stored-token");
+
+    await unmount();
+  });
+
+  it("stays logged out when no token is stored", async () => {
+    const { unmount } = await renderProvider();
+
+    await waitFor(() => {
+      expect(captured?.status).toBe("unauthenticated");
+    });
+    expect(captured?.user).toBeNull();
+    expect(mockedGetMe).not.toHaveBeenCalled();
+
+    await unmount();
+  });
+
+  it("clears the token and flags session expiry when /auth/me returns 401", async () => {
+    mockedGetAuthToken.mockResolvedValue("stale-token");
+    mockedGetMe.mockRejectedValue(new AuthSessionExpiredError());
+
+    const { unmount } = await renderProvider();
+
+    await waitFor(() => {
+      expect(captured?.status).toBe("unauthenticated");
+    });
+    expect(captured?.user).toBeNull();
+    expect(captured?.token).toBeNull();
+    expect(captured?.sessionExpired).toBe(true);
+    expect(mockedClearAuthToken).toHaveBeenCalledTimes(1);
+
+    await unmount();
+  });
+
+  it("keeps the stored token for a later retry when restore fails on network", async () => {
+    mockedGetAuthToken.mockResolvedValue("stored-token");
+    mockedGetMe.mockRejectedValue(new Error("Network request failed"));
+
+    const { unmount } = await renderProvider();
+
+    await waitFor(() => {
+      expect(captured?.status).toBe("unauthenticated");
+    });
+    expect(captured?.sessionExpired).toBe(false);
+    expect(mockedClearAuthToken).not.toHaveBeenCalled();
+
+    await unmount();
+  });
+});
+
+describe("useAuth login, register, logout", () => {
+  it("login saves the token and sets the authenticated user", async () => {
+    const { unmount } = await renderProvider();
+    await waitFor(() => {
+      expect(captured?.status).toBe("unauthenticated");
+    });
+
+    await act(async () => {
+      await captured?.login("dawit@example.com", "secret");
+    });
+
+    expect(mockedLogin).toHaveBeenCalledWith("dawit@example.com", "secret");
+    expect(mockedGetMe).toHaveBeenCalledWith("jwt-token");
+    expect(mockedSaveAuthToken).toHaveBeenCalledWith("jwt-token");
+    expect(captured?.status).toBe("authenticated");
+    expect(captured?.user).toEqual(profile);
+    expect(captured?.token).toBe("jwt-token");
+
+    await unmount();
+  });
+
+  it("register creates the account then logs in automatically", async () => {
+    const { unmount } = await renderProvider();
+    await waitFor(() => {
+      expect(captured?.status).toBe("unauthenticated");
+    });
+
+    await act(async () => {
+      await captured?.register("new@example.com", "secret");
+    });
+
+    expect(mockedRegister).toHaveBeenCalledWith("new@example.com", "secret");
+    expect(mockedLogin).toHaveBeenCalledWith("new@example.com", "secret");
+    expect(captured?.status).toBe("authenticated");
+
+    await unmount();
+  });
+
+  it("logout clears the token and auth state", async () => {
+    mockedGetAuthToken.mockResolvedValue("stored-token");
+    const { unmount } = await renderProvider();
+    await waitFor(() => {
+      expect(captured?.status).toBe("authenticated");
+    });
+
+    await act(async () => {
+      await captured?.logout();
+    });
+
+    expect(mockedClearAuthToken).toHaveBeenCalledTimes(1);
+    expect(captured?.status).toBe("unauthenticated");
+    expect(captured?.user).toBeNull();
+    expect(captured?.token).toBeNull();
+
+    await unmount();
+  });
+
+  it("handleUnauthorized clears the session and flags expiry for re-login", async () => {
+    mockedGetAuthToken.mockResolvedValue("stored-token");
+    const { unmount } = await renderProvider();
+    await waitFor(() => {
+      expect(captured?.status).toBe("authenticated");
+    });
+
+    await act(async () => {
+      await captured?.handleUnauthorized();
+    });
+
+    expect(mockedClearAuthToken).toHaveBeenCalledTimes(1);
+    expect(captured?.status).toBe("unauthenticated");
+    expect(captured?.sessionExpired).toBe(true);
+
+    await unmount();
+  });
+
+  it("dismissSessionExpired clears the expiry flag", async () => {
+    mockedGetAuthToken.mockResolvedValue("stale-token");
+    mockedGetMe.mockRejectedValue(new AuthSessionExpiredError());
+    const { unmount } = await renderProvider();
+    await waitFor(() => {
+      expect(captured?.sessionExpired).toBe(true);
+    });
+
+    await act(async () => {
+      captured?.dismissSessionExpired();
+    });
+
+    expect(captured?.sessionExpired).toBe(false);
+
+    await unmount();
+  });
+});

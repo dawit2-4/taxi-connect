@@ -15,8 +15,11 @@ interface FloatingSearchBarProps {
   hasLocation: boolean;
   origin: SelectedLocation | null;
   destination: SelectedLocation | null;
+  /** Label for the account button: "Log in" or the signed-in user's email. */
+  authLabel: string;
   onPress: () => void;
   onClearTrip: () => void;
+  onAuthPress: () => void;
 }
 
 export function FloatingSearchBar({
@@ -24,8 +27,10 @@ export function FloatingSearchBar({
   hasLocation,
   origin,
   destination,
+  authLabel,
   onPress,
   onClearTrip,
+  onAuthPress,
 }: FloatingSearchBarProps) {
   const hasSelection = origin !== null || destination !== null;
 
@@ -47,10 +52,30 @@ export function FloatingSearchBar({
             <View style={styles.brandDot} />
             <Text style={styles.brandText}>TAXI CONNECT</Text>
           </View>
-          <View style={styles.cityChip}>
-            <Text style={styles.cityChipText}>
-              {hasLocation ? `${terminalCount} nearby` : "Addis Ababa"}
-            </Text>
+          <View style={styles.topRightRow}>
+            <View style={styles.cityChip}>
+              <Text style={styles.cityChipText}>
+                {hasLocation ? `${terminalCount} nearby` : "Addis Ababa"}
+              </Text>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Account"
+              testID="auth-button"
+              onPress={onAuthPress}
+              style={({ pressed }) => [
+                styles.authPill,
+                pressed && styles.cardPressed,
+              ]}
+            >
+              <Text
+                style={styles.authPillText}
+                numberOfLines={1}
+                ellipsizeMode="tail"
+              >
+                {authLabel}
+              </Text>
+            </Pressable>
           </View>
         </View>
 
@@ -123,6 +148,12 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     marginBottom: Spacing.sm,
   },
+  topRightRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.sm,
+    flexShrink: 1,
+  },
   brandRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -151,6 +182,21 @@ const styles = StyleSheet.create({
     color: Colors.secondaryText,
     fontSize: 11,
     fontWeight: "600",
+  },
+  authPill: {
+    backgroundColor: Colors.primaryTint,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 3,
+    borderRadius: Radius.pill,
+    borderWidth: 1,
+    borderColor: Colors.primarySoft,
+    maxWidth: 150,
+  },
+  authPillText: {
+    ...Typography.caption,
+    color: Colors.primaryDark,
+    fontSize: 11,
+    fontWeight: "700",
   },
   searchRow: {
     flexDirection: "row",
