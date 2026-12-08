@@ -65,12 +65,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  const clearSession = useCallback(async () => {
-    try {
-      await clearAuthToken();
-    } catch {
-      // Storage failing to clear must not block logging the user out.
-    }
+  // Deletes the stored token. Throws when SecureStore fails so the caller
+  // can decide what a failed delete means: logout must fail loudly (a
+  // token left behind would silently restore the session on the next
+  // launch), while 401 handling is best-effort because the token is
+  // already invalid server-side.
+  const clearStoredToken = useCallback(async () => {
+    await clearAuthToken();
+  }, []);
+
+  // Clears the in-memory auth state. Call only after the stored token is
+  // gone (logout), or when the token is already dead server-side (401
+  // paths, where a failed delete is retried on the next restore attempt).
+  const clearAuthState = useCallback(() => {
     if (!mountedRef.current) return;
     setUser(null);
     setToken(null);
@@ -78,10 +85,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const handleUnauthorized = useCallback(async () => {
-    await clearSession();
+    try {
+      await clearStoredToken();
+    } catch {
+      // Best-effort: the token is already invalid, so a failed delete just
+      // means the next restore attempt retries the deletion.
+    }
+    clearAuthState();
     if (!mountedRef.current) return;
     setSessionExpired(true);
-  }, [clearSession]);
+  }, [clearStoredToken, clearAuthState]);
 
   const dismissSessionExpired = useCallback(() => {
     setSessionExpired(false);
@@ -114,7 +127,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       } catch (error) {
         if (cancelled) return;
         if (error instanceof AuthSessionExpiredError) {
-          await clearSession();
+          try {
+            await clearStoredToken();
+          } catch {
+            // Best-effort (see handleUnauthorized): the token is already
+            // invalid, so the next restore attempt retries the deletion.
+          }
+          clearAuthState();
           if (!cancelled) setSessionExpired(true);
         } else {
           // Network or server error: stay logged out, but keep the stored
@@ -127,7 +146,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [clearSession]);
+  }, [clearStoredToken, clearAuthState]);
 
   const login = useCallback(async (email: string, password: string) => {
     const nextToken = await loginRequest(email, password);
@@ -151,10 +170,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const logout = useCallback(async () => {
-    await clearSession();
+    // Delete first: if SecureStore fails, logout rejects and the session
+    // stays active, so a stale token can never silently restore on the
+    // next launch while the user believes they logged out.
+    await clearStoredToken();
+    clearAuthState();
     if (!mountedRef.current) return;
     setSessionExpired(false);
-  }, [clearSession]);
+  }, [clearStoredToken, clearAuthState]);
 
   const value = useMemo<AuthContextValue>(
     () => ({

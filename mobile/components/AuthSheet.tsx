@@ -26,6 +26,9 @@ interface AuthSheetProps {
 const GENERIC_ERROR =
   "Something went wrong. Please try again.";
 
+const LOGOUT_ERROR =
+  "Could not log out. Please try again.";
+
 export function AuthSheet({ visible, sessionExpired, onClose }: AuthSheetProps) {
   const { user, login, register, logout } = useAuth();
   const [mode, setMode] = useState<AuthMode>("login");
@@ -83,7 +86,9 @@ export function AuthSheet({ visible, sessionExpired, onClose }: AuthSheetProps) 
       await logout();
       handleClose();
     } catch {
-      setError(GENERIC_ERROR);
+      // The session is still active (the stored token was not deleted),
+      // so stay on the account view with an error the user can retry from.
+      setError(LOGOUT_ERROR);
     } finally {
       setLoggingOut(false);
     }

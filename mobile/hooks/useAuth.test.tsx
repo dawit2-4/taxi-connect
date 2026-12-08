@@ -194,6 +194,38 @@ describe("useAuth login, register, logout", () => {
     await unmount();
   });
 
+  it("logout fails and keeps the session when token deletion fails", async () => {
+    mockedGetAuthToken.mockResolvedValue("stored-token");
+    const { unmount } = await renderProvider();
+    await waitFor(() => {
+      expect(captured?.status).toBe("authenticated");
+    });
+
+    mockedClearAuthToken.mockRejectedValue(
+      new Error("SecureStore delete failed"),
+    );
+
+    let logoutError: unknown;
+    await act(async () => {
+      try {
+        await captured?.logout();
+      } catch (error) {
+        logoutError = error;
+      }
+    });
+
+    expect(logoutError).toBeInstanceOf(Error);
+    expect(mockedClearAuthToken).toHaveBeenCalledTimes(1);
+    // The session stays active: reporting success here would let the
+    // still-stored token silently restore on the next app launch.
+    expect(captured?.status).toBe("authenticated");
+    expect(captured?.user).toEqual(profile);
+    expect(captured?.token).toBe("stored-token");
+    expect(captured?.sessionExpired).toBe(false);
+
+    await unmount();
+  });
+
   it("handleUnauthorized clears the session and flags expiry for re-login", async () => {
     mockedGetAuthToken.mockResolvedValue("stored-token");
     const { unmount } = await renderProvider();

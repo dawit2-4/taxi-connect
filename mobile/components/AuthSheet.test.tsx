@@ -229,6 +229,29 @@ describe("AuthSheet", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it("shows an error and stays on the account view when logout fails", async () => {
+    const auth = baseAuth({ status: "authenticated", user, token: "jwt-token" });
+    jest.mocked(auth.logout).mockRejectedValue(new Error("SecureStore delete failed"));
+    mockedUseAuth.mockReturnValue(auth);
+    const onClose = jest.fn();
+    const { getByTestId, getByText } = await render(
+      <AuthSheet visible sessionExpired={false} onClose={onClose} />,
+    );
+
+    await act(async () => {
+      fireEvent.press(getByTestId("auth-logout-button"));
+    });
+
+    await waitFor(() => {
+      expect(
+        getByText("Could not log out. Please try again."),
+      ).toBeTruthy();
+    });
+    expect(auth.logout).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(getByText("dawit@example.com")).toBeTruthy();
+  });
+
   it("closes from the close button", async () => {
     const onClose = jest.fn();
     const { getByTestId } = await render(
