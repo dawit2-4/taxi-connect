@@ -1,6 +1,13 @@
 /* global jest */
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
+// Mock expo-secure-store so token storage resolves without native code.
+jest.mock("expo-secure-store", () => ({
+  getItemAsync: jest.fn().mockResolvedValue(null),
+  setItemAsync: jest.fn().mockResolvedValue(undefined),
+  deleteItemAsync: jest.fn().mockResolvedValue(undefined),
+}));
+
 // Mock expo modules used by hooks and components
 jest.mock("expo-location", () => ({
   getForegroundPermissionsAsync: jest
