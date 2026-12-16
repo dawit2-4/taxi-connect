@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { StyleSheet, View, useWindowDimensions } from "react-native";
 import { StatusBar } from "expo-status-bar";
+import { AuthSheet } from "./components/AuthSheet";
 import { FloatingSearchBar } from "./components/FloatingSearchBar";
 import { NearbyTerminalsSheet } from "./components/NearbyTerminalsSheet";
 import { RouteSearchSheet } from "./components/RouteSearchSheet";
 import { TerminalMap } from "./components/TerminalMap";
+import { AuthProvider, useAuth } from "./hooks/useAuth";
 import {
   NearbyTerminal,
   useNearbyTerminals,
@@ -24,6 +26,14 @@ import {
 } from "./utils/routeVisualization";
 
 export default function App() {
+  return (
+    <AuthProvider>
+      <AppContent />
+    </AuthProvider>
+  );
+}
+
+function AppContent() {
   const { height: windowHeight } = useWindowDimensions();
   const collapsedHeight = useMemo(
     () => Math.round(Math.max(240, Math.min(340, windowHeight * 0.32))),
@@ -41,6 +51,20 @@ export default function App() {
   const [focusTrigger, setFocusTrigger] = useState(0);
 
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [isAuthOpen, setIsAuthOpen] = useState(false);
+  const { user, sessionExpired, dismissSessionExpired } = useAuth();
+
+  // An expired stored session reopens the login sheet with the notice.
+  useEffect(() => {
+    if (sessionExpired) {
+      setIsAuthOpen(true);
+    }
+  }, [sessionExpired]);
+
+  const handleCloseAuth = useCallback(() => {
+    setIsAuthOpen(false);
+    dismissSessionExpired();
+  }, [dismissSessionExpired]);
   const [origin, setOrigin] = useState<SelectedLocation | null>(null);
   const [destination, setDestination] = useState<SelectedLocation | null>(null);
   const [confirmedTrip, setConfirmedTrip] = useState<RouteSearchPayload | null>(
@@ -233,8 +257,10 @@ export default function App() {
         hasLocation={userLocation !== null}
         origin={origin}
         destination={destination}
+        authLabel={user ? user.email : "Log in"}
         onPress={() => setIsSearchOpen(true)}
         onClearTrip={handleClearTrip}
+        onAuthPress={() => setIsAuthOpen(true)}
       />
 
       <NearbyTerminalsSheet
@@ -290,6 +316,12 @@ export default function App() {
           onFindRoutes={handleFindRoutes}
         />
       )}
+
+      <AuthSheet
+        visible={isAuthOpen}
+        sessionExpired={sessionExpired}
+        onClose={handleCloseAuth}
+      />
     </View>
   );
 }
