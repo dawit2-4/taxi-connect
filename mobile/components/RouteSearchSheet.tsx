@@ -530,6 +530,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.background,
     paddingTop: topInset,
     zIndex: 50,
+    elevation: 50,
   },
   header: {
     flexDirection: "row",
