@@ -1,9 +1,17 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { StyleSheet, View, useWindowDimensions } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { AuthSheet } from "./components/AuthSheet";
 import { FloatingSearchBar } from "./components/FloatingSearchBar";
 import { NearbyTerminalsSheet } from "./components/NearbyTerminalsSheet";
+import { QueueCorridor } from "./components/QueueEstimateCard";
+import { QueueReportSheet } from "./components/QueueReportSheet";
 import { RouteSearchSheet } from "./components/RouteSearchSheet";
 import { TerminalMap } from "./components/TerminalMap";
 import { AuthProvider, useAuth } from "./hooks/useAuth";
@@ -11,6 +19,7 @@ import {
   NearbyTerminal,
   useNearbyTerminals,
 } from "./hooks/useNearbyTerminals";
+import { useQueueEstimate } from "./hooks/useQueueEstimate";
 import { useRoutePlanning } from "./hooks/useRoutePlanning";
 import { useUserLocation } from "./hooks/useUserLocation";
 import {
@@ -52,7 +61,35 @@ function AppContent() {
 
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isAuthOpen, setIsAuthOpen] = useState(false);
-  const { user, sessionExpired, dismissSessionExpired } = useAuth();
+  const [isQueueReportOpen, setIsQueueReportOpen] = useState(false);
+  const [pendingQueueReport, setPendingQueueReport] = useState(false);
+  const pendingAuthSeenRef = useRef(false);
+  const { status: authStatus, token, user, sessionExpired, dismissSessionExpired } =
+    useAuth();
+
+  // After a login that was started from "Report queue" (logged-out tap or a
+  // 401 mid-report), return to the report form. Dismissing the login sheet
+  // without logging in cancels the pending report.
+  useEffect(() => {
+    if (pendingQueueReport && isAuthOpen) {
+      pendingAuthSeenRef.current = true;
+    }
+  }, [pendingQueueReport, isAuthOpen]);
+
+  useEffect(() => {
+    if (!pendingQueueReport || isAuthOpen) return;
+    if (authStatus === "authenticated") {
+      setPendingQueueReport(false);
+      pendingAuthSeenRef.current = false;
+      setIsQueueReportOpen(true);
+    } else if (
+      authStatus === "unauthenticated" &&
+      pendingAuthSeenRef.current
+    ) {
+      setPendingQueueReport(false);
+      pendingAuthSeenRef.current = false;
+    }
+  }, [pendingQueueReport, isAuthOpen, authStatus]);
 
   // An expired stored session reopens the login sheet with the notice.
   useEffect(() => {
@@ -150,6 +187,54 @@ function AppContent() {
       alternatives.find((route) => route.route_id === selectedRouteId) ?? null,
     [alternatives, selectedRouteId],
   );
+
+  // Queue estimate/reporting target the FIRST leg of the selected route
+  // (boarding terminal -> next terminal; a direct route is origin ->
+  // destination). The UI names this corridor explicitly.
+  const queueCorridor = useMemo<QueueCorridor | null>(() => {
+    const firstSegment = selectedRoute?.segments[0];
+    if (!firstSegment) return null;
+    const nameFor = (terminalId: string) =>
+      terminalMap.get(terminalId)?.name ??
+      (resolvedOrigin?.terminal.id === terminalId
+        ? resolvedOrigin.terminal.name
+        : resolvedDestination?.terminal.id === terminalId
+          ? resolvedDestination.terminal.name
+          : "Terminal");
+    return {
+      fromTerminalId: firstSegment.from_terminal_id,
+      toTerminalId: firstSegment.to_terminal_id,
+      fromName: nameFor(firstSegment.from_terminal_id),
+      toName: nameFor(firstSegment.to_terminal_id),
+    };
+  }, [selectedRoute, terminalMap, resolvedOrigin, resolvedDestination]);
+
+  const {
+    estimate: queueEstimate,
+    loading: queueEstimateLoading,
+    error: queueEstimateError,
+    refresh: refreshQueueEstimate,
+  } = useQueueEstimate(
+    queueCorridor?.fromTerminalId ?? null,
+    queueCorridor?.toTerminalId ?? null,
+  );
+
+  const handleReportQueue = useCallback(() => {
+    if (!queueCorridor) return;
+    if (authStatus === "authenticated" && token) {
+      setIsQueueReportOpen(true);
+    } else {
+      setPendingQueueReport(true);
+      setIsAuthOpen(true);
+    }
+  }, [queueCorridor, authStatus, token]);
+
+  const handleQueueSessionExpired = useCallback(() => {
+    // handleUnauthorized (in the sheet) reopens the login sheet via the
+    // sessionExpired effect; queue a return to the form after re-login.
+    setIsQueueReportOpen(false);
+    setPendingQueueReport(true);
+  }, []);
 
   const routeGeometry = useMemo(() => {
     if (!confirmedTrip) return null;
@@ -285,6 +370,12 @@ function AppContent() {
         terminalMap={terminalMap}
         onSelectRoute={selectRoute}
         onRetryRoutes={() => void retryPlan()}
+        queueCorridor={queueCorridor}
+        queueEstimate={queueEstimate}
+        queueEstimateLoading={queueEstimateLoading}
+        queueEstimateError={queueEstimateError}
+        onRetryQueueEstimate={refreshQueueEstimate}
+        onReportQueue={handleReportQueue}
         onEditTrip={() => setIsSearchOpen(true)}
         onClearTrip={handleClearTrip}
         onChangeRadius={setRadiusMeters}
@@ -322,6 +413,16 @@ function AppContent() {
         sessionExpired={sessionExpired}
         onClose={handleCloseAuth}
       />
+
+      {queueCorridor && (
+        <QueueReportSheet
+          visible={isQueueReportOpen}
+          corridor={queueCorridor}
+          onClose={() => setIsQueueReportOpen(false)}
+          onSubmitted={refreshQueueEstimate}
+          onSessionExpired={handleQueueSessionExpired}
+        />
+      )}
     </View>
   );
 }

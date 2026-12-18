@@ -22,7 +22,9 @@ import {
   RouteSearchPayload,
   Terminal,
 } from "../services/terminalService";
+import { QueueEstimate } from "../services/queueService";
 import { Colors, Radius, Shadows, Spacing, Typography } from "../theme";
+import { QueueCorridor } from "./QueueEstimateCard";
 import { formatDistance } from "../utils/geo";
 import { RouteResultsPanel } from "./RouteResultsPanel";
 import { TerminalDetailCard } from "./TerminalDetailCard";
@@ -62,6 +64,12 @@ interface NearbyTerminalsSheetProps {
   terminalMap?: Map<string, Terminal>;
   onSelectRoute?: (routeId: string) => void;
   onRetryRoutes?: () => void;
+  queueCorridor?: QueueCorridor | null;
+  queueEstimate?: QueueEstimate | null;
+  queueEstimateLoading?: boolean;
+  queueEstimateError?: string | null;
+  onRetryQueueEstimate?: () => void;
+  onReportQueue?: () => void;
   onEditTrip: () => void;
   onClearTrip: () => void;
   onChangeRadius: (radius: number) => void;
@@ -95,6 +103,12 @@ export function NearbyTerminalsSheet({
   terminalMap,
   onSelectRoute,
   onRetryRoutes,
+  queueCorridor = null,
+  queueEstimate = null,
+  queueEstimateLoading = false,
+  queueEstimateError = null,
+  onRetryQueueEstimate,
+  onReportQueue,
   onEditTrip,
   onClearTrip,
   onChangeRadius,
@@ -651,6 +665,12 @@ export function NearbyTerminalsSheet({
             onSelectRoute={onSelectRoute ?? (() => {})}
             onRetry={onRetryRoutes ?? (() => {})}
             onEditTrip={onEditTrip}
+            queueCorridor={queueCorridor}
+            queueEstimate={queueEstimate}
+            queueEstimateLoading={queueEstimateLoading}
+            queueEstimateError={queueEstimateError}
+            onRetryQueueEstimate={onRetryQueueEstimate}
+            onReportQueue={onReportQueue}
           />
         ) : (
           renderContent()
