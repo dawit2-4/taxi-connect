@@ -43,6 +43,8 @@ interface RouteResultsPanelProps {
   queueEstimateError?: string | null;
   onRetryQueueEstimate?: () => void;
   onReportQueue?: () => void;
+  /** True while the live queue-updates socket is connected. */
+  queueLive?: boolean;
 }
 
 function formatWalkSummary(
@@ -83,6 +85,7 @@ export function RouteResultsPanel({
   queueEstimateError = null,
   onRetryQueueEstimate,
   onReportQueue,
+  queueLive = false,
 }: RouteResultsPanelProps) {
   if (status === "resolving" || status === "loading_routes") {
     const title =
@@ -268,6 +271,7 @@ export function RouteResultsPanel({
               error={queueEstimateError}
               onRetry={onRetryQueueEstimate ?? (() => {})}
               onReportQueue={onReportQueue ?? (() => {})}
+              live={queueLive}
             />
           )}
           <View style={styles.disclaimerBanner}>

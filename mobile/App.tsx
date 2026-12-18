@@ -20,6 +20,7 @@ import {
   useNearbyTerminals,
 } from "./hooks/useNearbyTerminals";
 import { useQueueEstimate } from "./hooks/useQueueEstimate";
+import { useQueueSocket } from "./hooks/useQueueSocket";
 import { useRoutePlanning } from "./hooks/useRoutePlanning";
 import { useUserLocation } from "./hooks/useUserLocation";
 import {
@@ -219,6 +220,15 @@ function AppContent() {
     queueCorridor?.toTerminalId ?? null,
   );
 
+  // Live queue updates (Task 5): the socket only signals "a new report
+  // landed"; the estimate itself is re-fetched over REST. Logged-out users
+  // stay REST-only because the feed requires auth.
+  const { status: queueSocketStatus } = useQueueSocket(
+    queueCorridor,
+    authStatus === "authenticated" ? token : null,
+    refreshQueueEstimate,
+  );
+
   const handleReportQueue = useCallback(() => {
     if (!queueCorridor) return;
     if (authStatus === "authenticated" && token) {
@@ -376,6 +386,7 @@ function AppContent() {
         queueEstimateError={queueEstimateError}
         onRetryQueueEstimate={refreshQueueEstimate}
         onReportQueue={handleReportQueue}
+        queueLive={queueSocketStatus === "live"}
         onEditTrip={() => setIsSearchOpen(true)}
         onClearTrip={handleClearTrip}
         onChangeRadius={setRadiusMeters}
