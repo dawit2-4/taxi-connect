@@ -17,7 +17,9 @@ import {
   RouteSearchPayload,
   Terminal,
 } from "../services/terminalService";
+import { QueueEstimate } from "../services/queueService";
 import { Colors, Radius, Spacing, Typography } from "../theme";
+import { QueueCorridor, QueueEstimateCard } from "./QueueEstimateCard";
 import { formatDistance } from "../utils/geo";
 import { extractRouteTimeline } from "../utils/routeVisualization";
 
@@ -34,6 +36,13 @@ interface RouteResultsPanelProps {
   onSelectRoute: (routeId: string) => void;
   onRetry: () => void;
   onEditTrip: () => void;
+  /** First-leg corridor of the selected route; null hides the queue card. */
+  queueCorridor?: QueueCorridor | null;
+  queueEstimate?: QueueEstimate | null;
+  queueEstimateLoading?: boolean;
+  queueEstimateError?: string | null;
+  onRetryQueueEstimate?: () => void;
+  onReportQueue?: () => void;
 }
 
 function formatWalkSummary(
@@ -68,6 +77,12 @@ export function RouteResultsPanel({
   onSelectRoute,
   onRetry,
   onEditTrip,
+  queueCorridor = null,
+  queueEstimate = null,
+  queueEstimateLoading = false,
+  queueEstimateError = null,
+  onRetryQueueEstimate,
+  onReportQueue,
 }: RouteResultsPanelProps) {
   if (status === "resolving" || status === "loading_routes") {
     const title =
@@ -244,11 +259,23 @@ export function RouteResultsPanel({
       showsVerticalScrollIndicator={false}
       contentContainerStyle={styles.listContent}
       ListHeaderComponent={
-        <View style={styles.disclaimerBanner}>
+        <View style={styles.headerStack}>
+          {queueCorridor && (
+            <QueueEstimateCard
+              corridor={queueCorridor}
+              estimate={queueEstimate}
+              loading={queueEstimateLoading}
+              error={queueEstimateError}
+              onRetry={onRetryQueueEstimate ?? (() => {})}
+              onReportQueue={onReportQueue ?? (() => {})}
+            />
+          )}
+          <View style={styles.disclaimerBanner}>
           <Text style={styles.disclaimerText}>
             Provisional travel & wait estimates (simulated schedule data, not
             live GPS-measured times).
           </Text>
+          </View>
         </View>
       }
       renderItem={({ item, index }) => {
@@ -371,6 +398,9 @@ const styles = StyleSheet.create({
   listContent: {
     paddingTop: Spacing.sm,
     paddingBottom: Spacing.xl,
+    gap: Spacing.sm,
+  },
+  headerStack: {
     gap: Spacing.sm,
   },
   disclaimerBanner: {
