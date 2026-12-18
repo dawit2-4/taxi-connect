@@ -70,6 +70,8 @@ interface NearbyTerminalsSheetProps {
   queueEstimateError?: string | null;
   onRetryQueueEstimate?: () => void;
   onReportQueue?: () => void;
+  /** True while the live queue-updates socket is connected. */
+  queueLive?: boolean;
   onEditTrip: () => void;
   onClearTrip: () => void;
   onChangeRadius: (radius: number) => void;
@@ -109,6 +111,7 @@ export function NearbyTerminalsSheet({
   queueEstimateError = null,
   onRetryQueueEstimate,
   onReportQueue,
+  queueLive = false,
   onEditTrip,
   onClearTrip,
   onChangeRadius,
@@ -671,6 +674,7 @@ export function NearbyTerminalsSheet({
             queueEstimateError={queueEstimateError}
             onRetryQueueEstimate={onRetryQueueEstimate}
             onReportQueue={onReportQueue}
+            queueLive={queueLive}
           />
         ) : (
           renderContent()

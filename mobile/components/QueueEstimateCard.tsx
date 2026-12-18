@@ -23,6 +23,8 @@ interface QueueEstimateCardProps {
   error: string | null;
   onRetry: () => void;
   onReportQueue: () => void;
+  /** True while live queue updates are connected (Task 5). */
+  live?: boolean;
 }
 
 const CROWD_LABELS: Record<CrowdLevel, string> = {
@@ -52,6 +54,7 @@ export function QueueEstimateCard({
   error,
   onRetry,
   onReportQueue,
+  live = false,
 }: QueueEstimateCardProps) {
   return (
     <View style={styles.card} testID="queue-estimate-card">
@@ -59,17 +62,28 @@ export function QueueEstimateCard({
         <Text style={styles.title} numberOfLines={2}>
           {`Queue · ${corridor.fromName} → ${corridor.toName}`}
         </Text>
-        <Pressable
-          accessibilityRole="button"
-          testID="queue-report-button"
-          onPress={onReportQueue}
-          style={({ pressed }) => [
-            styles.reportButton,
-            pressed && styles.pressedOpacity,
-          ]}
-        >
-          <Text style={styles.reportButtonText}>Report queue</Text>
-        </Pressable>
+        <View style={styles.headerActions}>
+          {live && (
+            <Text
+              style={styles.liveText}
+              accessibilityLabel="Live updates on"
+              testID="queue-live-indicator"
+            >
+              ● Live
+            </Text>
+          )}
+          <Pressable
+            accessibilityRole="button"
+            testID="queue-report-button"
+            onPress={onReportQueue}
+            style={({ pressed }) => [
+              styles.reportButton,
+              pressed && styles.pressedOpacity,
+            ]}
+          >
+            <Text style={styles.reportButtonText}>Report queue</Text>
+          </Pressable>
+        </View>
       </View>
 
       {loading && !estimate ? (
@@ -184,6 +198,17 @@ const styles = StyleSheet.create({
     ...Typography.subtitle,
     color: Colors.primaryText,
     flexShrink: 1,
+  },
+  headerActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.sm,
+  },
+  liveText: {
+    ...Typography.caption,
+    color: Colors.success,
+    fontWeight: "700",
+    fontSize: 13,
   },
   reportButton: {
     backgroundColor: Colors.primary,

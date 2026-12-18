@@ -156,4 +156,25 @@ describe("QueueEstimateCard", () => {
     await fireEvent.press(failed.getByTestId("queue-estimate-retry"));
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
+
+  it("shows the Live indicator only when live updates are connected", async () => {
+    const live = await render(
+      <QueueEstimateCard
+        corridor={corridor}
+        estimate={baseEstimate()}
+        loading={false}
+        error={null}
+        onRetry={jest.fn()}
+        onReportQueue={jest.fn()}
+        live
+      />,
+    );
+    expect(live.getByTestId("queue-live-indicator")).toBeTruthy();
+    expect(live.getByText("● Live")).toBeTruthy();
+    expect(live.getByLabelText("Live updates on")).toBeTruthy();
+
+    const notLive = await renderCard(baseEstimate());
+    expect(notLive.queryByTestId("queue-live-indicator")).toBeNull();
+    expect(notLive.queryByText("● Live")).toBeNull();
+  });
 });
