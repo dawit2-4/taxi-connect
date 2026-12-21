@@ -295,6 +295,7 @@ func runMigrations(db *sql.DB) error {
 		"migrations/005_seed_terminals_and_routes.sql",
 		"migrations/006_queue_reporting_hardening.sql",
 		"migrations/007_add_role_to_users.sql",
+		"migrations/008_add_route_geometry.sql",
 	}
 
 	for _, file := range files {
