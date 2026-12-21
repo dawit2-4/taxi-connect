@@ -421,6 +421,8 @@ func (s *TerminalService) FindAlternativeRoutes(
 				TravelTimeMinutes:    e.TravelTimeMinutes,
 				EstimatedWaitMinutes: 0,
 				QueueConfidence:      0,
+				Geometry:             e.Geometry,
+				DistanceMeters:       e.DistanceMeters,
 			}
 			totalTravel += e.TravelTimeMinutes
 

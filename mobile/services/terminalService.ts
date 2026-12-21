@@ -82,6 +82,10 @@ export interface RouteSegment {
   travel_time_minutes: number;
   estimated_wait_minutes?: number;
   queue_confidence?: number;
+  /** Road path as [lng, lat] pairs; absent until the geometry seed is applied. */
+  geometry?: [number, number][];
+  /** Road distance in meters; absent until the geometry seed is applied. */
+  distance_meters?: number;
 }
 
 export interface AlternativeRoute {
@@ -383,6 +387,30 @@ function isNonNegativeInteger(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= 0;
 }
 
+/**
+ * Geometry is cosmetic (the map falls back to a straight line without it),
+ * so unlike the strict fields above, an invalid polyline is dropped rather
+ * than failing the whole route response.
+ */
+function parseSegmentGeometry(value: unknown): [number, number][] | undefined {
+  if (!Array.isArray(value) || value.length < 2) {
+    return undefined;
+  }
+  const points: [number, number][] = [];
+  for (const point of value) {
+    if (
+      !Array.isArray(point) ||
+      point.length !== 2 ||
+      !Number.isFinite(point[0]) ||
+      !Number.isFinite(point[1])
+    ) {
+      return undefined;
+    }
+    points.push([point[0], point[1]]);
+  }
+  return points;
+}
+
 function validateRouteSegment(
   raw: unknown,
   routeIndex: number,
@@ -435,6 +463,13 @@ function validateRouteSegment(
   }
   if (seg.queue_confidence !== undefined) {
     normalized.queue_confidence = seg.queue_confidence;
+  }
+  const geometry = parseSegmentGeometry(seg.geometry);
+  if (geometry !== undefined) {
+    normalized.geometry = geometry;
+  }
+  if (isNonNegativeFiniteNumber(seg.distance_meters)) {
+    normalized.distance_meters = seg.distance_meters;
   }
   return normalized;
 }

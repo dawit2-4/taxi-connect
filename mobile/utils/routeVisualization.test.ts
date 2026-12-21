@@ -198,4 +198,44 @@ describe("routeVisualization", () => {
     expect(geometry.alightingTerminal).toBeNull();
     expect(geometry.transferStops).toEqual([]);
   });
+
+  it("draws the seeded road geometry for a leg when present, straight line when absent", () => {
+    const map = buildTerminalMap({
+      directoryTerminals: [megenagna, mexico, garment],
+    });
+    const roadGeometry: [number, number][] = [
+      [38.8012, 9.0205],
+      [38.78, 9.015],
+      [38.7453, 9.0101],
+    ];
+    const routeWithGeometry: AlternativeRoute = {
+      ...multiHopRoute,
+      segments: [
+        { ...multiHopRoute.segments[0], geometry: roadGeometry },
+        multiHopRoute.segments[1],
+      ],
+    };
+
+    const geometry = buildRouteMapGeometry({
+      origin: null,
+      destination: null,
+      resolvedOrigin: null,
+      resolvedDestination: null,
+      selectedRoute: routeWithGeometry,
+      terminalMap: map,
+    });
+
+    expect(geometry.minibusFeatureCollection.features).toHaveLength(2);
+    // First leg follows the road polyline exactly.
+    expect(
+      geometry.minibusFeatureCollection.features[0].geometry.coordinates,
+    ).toEqual(roadGeometry);
+    // Second leg has no geometry yet: straight terminal-to-terminal line.
+    expect(
+      geometry.minibusFeatureCollection.features[1].geometry.coordinates,
+    ).toEqual([
+      [mexico.longitude, mexico.latitude],
+      [garment.longitude, garment.latitude],
+    ]);
+  });
 });
