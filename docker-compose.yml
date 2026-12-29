@@ -1,0 +1,48 @@
+# Taxi Connect — production-like stack (VPS or local).
+#
+#   cp .env.example .env   # then edit .env: set a real JWT_SECRET and DB password
+#   docker compose up -d --build
+#
+# Secrets come from .env (never commit it). See docs/deploy.md for the
+# full runbook, including first-boot seeding and HTTPS via a reverse proxy.
+
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
+      POSTGRES_DB: ${DB_NAME:-taxi_connect}
+    volumes:
+      - taxi-connect-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-postgres} -d ${DB_NAME:-taxi_connect}"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    # No host port published: the database is reachable only from the
+    # backend container. For local psql access, use:
+    #   docker compose exec db psql -U postgres -d taxi_connect
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      APP_ENV: production
+      PORT: "8080"
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env (openssl rand -hex 32)}
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-postgres}
+      DB_NAME: ${DB_NAME:-taxi_connect}
+      DB_SSLMODE: disable
+    ports:
+      - "8080:8080"
+
+volumes:
+  taxi-connect-db:

@@ -1,0 +1,7 @@
+# Keep the backend image build context small and secret-free.
+*.md
+scripts/
+tests/
+**/*_test.go
+.env
+.env.*

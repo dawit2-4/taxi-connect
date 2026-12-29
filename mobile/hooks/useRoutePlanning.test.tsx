@@ -430,7 +430,54 @@ describe("useRoutePlanning", () => {
 
     expect(result.current.status).toBe("error");
     expect(result.current.errorCode).toBe("REQUEST_FAILED");
-    expect(result.current.error).toContain("500");
+    // Friendly text only: no HTTP status or raw server body in the UI.
+    expect(result.current.error).toBe(
+      "Could not calculate routes. Please try again in a moment.",
+    );
+    expect(result.current.error).not.toContain("500");
+    expect(result.current.error).not.toContain("internal server error");
+
+    await act(async () => {
+      await result.current.retryPlan();
+    });
+
+    expect(result.current.status).toBe("ready");
+    expect(result.current.error).toBeNull();
+    expect(result.current.alternatives).toEqual(sampleAlternatives);
+  });
+
+  it("shows friendly connection text (never raw exception text) on network failure", async () => {
+    mockFetch
+      .mockRejectedValueOnce(new TypeError("Network request failed"))
+      .mockResolvedValueOnce(
+        createMockResponse({
+          from_terminal_id: terminalMegenagna.id,
+          to_terminal_id: terminalGarment.id,
+          alternatives: sampleAlternatives,
+        }),
+      );
+
+    const { result } = await renderHook(() => useRoutePlanning());
+
+    await act(async () => {
+      await result.current.planRoute({
+        origin: terminalMegenagna,
+        destination: terminalGarment,
+      });
+    });
+
+    expect(result.current.status).toBe("error");
+    expect(result.current.errorCode).toBe("REQUEST_FAILED");
+    expect(result.current.error).toBe(
+      "Could not calculate routes. Check your connection and try again.",
+    );
+    expect(result.current.error).not.toContain("Network request failed");
+    expect(result.current.error).not.toContain("localhost");
+    // Trip is preserved so Retry/Modify keep working.
+    expect(result.current.activeTrip).toEqual({
+      origin: terminalMegenagna,
+      destination: terminalGarment,
+    });
 
     await act(async () => {
       await result.current.retryPlan();
