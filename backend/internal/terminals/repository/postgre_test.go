@@ -210,3 +210,102 @@ func TestPostgresTerminalRepository_ErrorsAreTerminalsPackageSentinels(t *testin
 		assert.ErrorIs(t, err, terminaldomain.ErrInvalidRadius)
 	})
 }
+
+// Task 6: GetRouteEdges must parse ST_AsGeoJSON LineString output into
+// [lng, lat] pairs, map NULL geometry/distance to nil (unseeded edge), and
+// fail loudly on malformed geometry instead of silently dropping it.
+func TestPostgresTerminalRepository_GetRouteEdges_GeometryAndDistance(t *testing.T) {
+	edgeColumns := []string{
+		"id", "from_terminal_id", "to_terminal_id", "travel_time_minutes",
+		"st_asgeojson", "distance_meters", "created_at", "updated_at",
+	}
+	fromID := uuid.New()
+	toID := uuid.New()
+	now := time.Now().UTC()
+
+	t.Run("parses GeoJSON coordinates and distance", func(t *testing.T) {
+		var recorded []recordedQuery
+		db := sql.OpenDB(&stubConnector{
+			recorded: &recorded,
+			rows: &stubRows{
+				columns: edgeColumns,
+				data: [][]driver.Value{
+					{
+						uuid.New().String(), fromID.String(), toID.String(), int64(54),
+						`{"type":"LineString","coordinates":[[38.802705,9.019752],[38.780000,9.015000],[38.745300,9.010100]]}`,
+						int64(19478), now, now,
+					},
+				},
+			},
+		})
+		defer db.Close()
+
+		repo := NewPostgresTerminalRepository(db)
+		edges, err := repo.GetRouteEdges(context.Background())
+		require.NoError(t, err)
+		require.Len(t, edges, 1)
+		assert.Equal(t, 54, edges[0].TravelTimeMinutes)
+		assert.Equal(t, [][]float64{
+			{38.802705, 9.019752},
+			{38.78, 9.015},
+			{38.7453, 9.0101},
+		}, edges[0].Geometry)
+		require.NotNil(t, edges[0].DistanceMeters)
+		assert.Equal(t, 19478, *edges[0].DistanceMeters)
+		require.Len(t, recorded, 1)
+		assert.Contains(t, recorded[0].query, "ST_AsGeoJSON(geometry)")
+		assert.Contains(t, recorded[0].query, "distance_meters")
+	})
+
+	t.Run("NULL geometry and distance map to nil", func(t *testing.T) {
+		var recorded []recordedQuery
+		db := sql.OpenDB(&stubConnector{
+			recorded: &recorded,
+			rows: &stubRows{
+				columns: edgeColumns,
+				data: [][]driver.Value{
+					{
+						uuid.New().String(), fromID.String(), toID.String(), int64(10),
+						nil, nil, now, now,
+					},
+				},
+			},
+		})
+		defer db.Close()
+
+		repo := NewPostgresTerminalRepository(db)
+		edges, err := repo.GetRouteEdges(context.Background())
+		require.NoError(t, err)
+		require.Len(t, edges, 1)
+		assert.Nil(t, edges[0].Geometry)
+		assert.Nil(t, edges[0].DistanceMeters)
+	})
+
+	t.Run("malformed geometry is an error, not silently dropped", func(t *testing.T) {
+		for _, bad := range []string{
+			`not json`,
+			`{"type":"Point","coordinates":[38.8,9.02]}`,
+			`{"type":"LineString","coordinates":[[38.8,9.02]]}`,
+			`{"type":"LineString","coordinates":[[38.8],[38.7,9.01]]}`,
+		} {
+			var recorded []recordedQuery
+			db := sql.OpenDB(&stubConnector{
+				recorded: &recorded,
+				rows: &stubRows{
+					columns: edgeColumns,
+					data: [][]driver.Value{
+						{
+							uuid.New().String(), fromID.String(), toID.String(), int64(10),
+							bad, nil, now, now,
+						},
+					},
+				},
+			})
+
+			repo := NewPostgresTerminalRepository(db)
+			_, err := repo.GetRouteEdges(context.Background())
+			assert.Error(t, err, "geometry %q should error", bad)
+			db.Close()
+		}
+	})
+}

@@ -507,4 +507,78 @@ describe("fetchRouteAlternatives payload validation", () => {
       );
     },
   );
+
+  it("keeps valid segment geometry and distance_meters", async () => {
+    const geometry: [number, number][] = [
+      [38.8012, 9.0205],
+      [38.78, 9.015],
+      [38.7453, 9.0101],
+    ];
+    mockFetch.mockResolvedValueOnce(
+      createMockResponse({
+        alternatives: [
+          {
+            ...validAlternative,
+            segments: [
+              { ...validSegment, geometry, distance_meters: 19478 },
+            ],
+          },
+        ],
+      }),
+    );
+
+    const result = await fetchRouteAlternatives("term-a", "term-b");
+    expect(result[0].segments[0].geometry).toEqual(geometry);
+    expect(result[0].segments[0].distance_meters).toBe(19478);
+  });
+
+  it.each([
+    ["non-array geometry", "LINESTRING(38.8 9.02, 38.7 9.01)"],
+    ["single-point geometry", [[38.8012, 9.0205]]],
+    ["geometry with non-numeric point", [[38.8012, 9.0205], ["x", 9.01]]],
+    ["geometry with 3-value point", [[38.8012, 9.0205, 100], [38.7, 9.01]]],
+    ["geometry with NaN point", [[38.8012, Number.NaN], [38.7, 9.01]]],
+  ])(
+    "drops invalid segment geometry (%s) without failing the route",
+    async (_label, badGeometry) => {
+      mockFetch.mockResolvedValueOnce(
+        createMockResponse({
+          alternatives: [
+            {
+              ...validAlternative,
+              segments: [{ ...validSegment, geometry: badGeometry }],
+            },
+          ],
+        }),
+      );
+
+      const result = await fetchRouteAlternatives("term-a", "term-b");
+      expect(result[0].segments[0]).toEqual(validSegment);
+      expect(result[0].segments[0].geometry).toBeUndefined();
+    },
+  );
+
+  it.each([
+    ["negative distance_meters", -5],
+    ["NaN distance_meters", Number.NaN],
+    ["string distance_meters", "19478"],
+  ])(
+    "drops invalid segment distance (%s) without failing the route",
+    async (_label, badDistance) => {
+      mockFetch.mockResolvedValueOnce(
+        createMockResponse({
+          alternatives: [
+            {
+              ...validAlternative,
+              segments: [{ ...validSegment, distance_meters: badDistance }],
+            },
+          ],
+        }),
+      );
+
+      const result = await fetchRouteAlternatives("term-a", "term-b");
+      expect(result[0].segments[0]).toEqual(validSegment);
+      expect(result[0].segments[0].distance_meters).toBeUndefined();
+    },
+  );
 });

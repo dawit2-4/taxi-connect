@@ -558,3 +558,51 @@ func TestTerminalService_RepositorySentinelErrorsSurfaceAsSentinels(t *testing.T
 		repo.AssertExpectations(t)
 	})
 }
+
+// Task 6: road geometry + distance on edges must flow through to segments
+// untouched (ranking still uses travel_time_minutes only), and segments for
+// unseeded edges must carry nil geometry/distance so JSON omits them.
+func TestFindAlternativeRoutes_SegmentsCarryEdgeGeometryAndDistance(t *testing.T) {
+	ctx := context.Background()
+	a := uuid.New()
+	b := uuid.New()
+	c := uuid.New()
+
+	geometry := [][]float64{{38.8012, 9.0205}, {38.7800, 9.0150}, {38.7453, 9.0101}}
+	distance := 19478
+	edges := []RouteEdge{
+		{FromTerminalID: a, ToTerminalID: b, TravelTimeMinutes: 10, Geometry: geometry, DistanceMeters: &distance},
+		{FromTerminalID: b, ToTerminalID: c, TravelTimeMinutes: 12}, // not seeded yet
+		{FromTerminalID: a, ToTerminalID: c, TravelTimeMinutes: 30},
+	}
+	terms := map[uuid.UUID]*Terminal{
+		a: {ID: a, Name: "A"},
+		b: {ID: b, Name: "B"},
+		c: {ID: c, Name: "C"},
+	}
+	svc := NewTerminalService(setupRoutingRepo(terms, edges))
+
+	routes, err := svc.FindAlternativeRoutes(ctx, a, c, 3, nil)
+	require.NoError(t, err)
+	require.NotEmpty(t, routes)
+
+	// Best route is a -> b -> c (22m); its first segment carries the seeded
+	// geometry/distance, the second omits both.
+	require.Len(t, routes[0].Segments, 2)
+	assert.Equal(t, geometry, routes[0].Segments[0].Geometry)
+	require.NotNil(t, routes[0].Segments[0].DistanceMeters)
+	assert.Equal(t, distance, *routes[0].Segments[0].DistanceMeters)
+	assert.Nil(t, routes[0].Segments[1].Geometry)
+	assert.Nil(t, routes[0].Segments[1].DistanceMeters)
+
+	// JSON shape: geometry/distance_meters present only when seeded.
+	seededJSON, err := json.Marshal(routes[0].Segments[0])
+	require.NoError(t, err)
+	assert.Contains(t, string(seededJSON), `"geometry":[[38.8012,9.0205]`)
+	assert.Contains(t, string(seededJSON), `"distance_meters":19478`)
+
+	unseededJSON, err := json.Marshal(routes[0].Segments[1])
+	require.NoError(t, err)
+	assert.NotContains(t, string(unseededJSON), "geometry")
+	assert.NotContains(t, string(unseededJSON), "distance_meters")
+}

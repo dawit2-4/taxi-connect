@@ -15,22 +15,30 @@ type Terminal struct {
 }
 
 // RouteEdge represents a directed route between two terminals with travel time.
+// Geometry holds the road path as [lng, lat] pairs and DistanceMeters the
+// road distance; both are nil until the Task 6 geometry seed is applied.
 type RouteEdge struct {
-	ID                uuid.UUID `json:"id"`
-	FromTerminalID    uuid.UUID `json:"from_terminal_id"`
-	ToTerminalID      uuid.UUID `json:"to_terminal_id"`
-	TravelTimeMinutes int       `json:"travel_time_minutes"`
-	CreatedAt         time.Time `json:"created_at"`
-	UpdatedAt         time.Time `json:"updated_at"`
+	ID                uuid.UUID   `json:"id"`
+	FromTerminalID    uuid.UUID   `json:"from_terminal_id"`
+	ToTerminalID      uuid.UUID   `json:"to_terminal_id"`
+	TravelTimeMinutes int         `json:"travel_time_minutes"`
+	Geometry          [][]float64 `json:"geometry,omitempty"`
+	DistanceMeters    *int        `json:"distance_meters,omitempty"`
+	CreatedAt         time.Time   `json:"created_at"`
+	UpdatedAt         time.Time   `json:"updated_at"`
 }
 
 // RouteSegment represents a single hop within an alternative route.
+// Geometry/DistanceMeters mirror the underlying edge and are omitted when
+// the edge has not been seeded with road geometry yet.
 type RouteSegment struct {
-	FromTerminalID       uuid.UUID `json:"from_terminal_id"`
-	ToTerminalID         uuid.UUID `json:"to_terminal_id"`
-	TravelTimeMinutes    int       `json:"travel_time_minutes"`
-	EstimatedWaitMinutes int       `json:"estimated_wait_minutes,omitempty"`
-	QueueConfidence      float32   `json:"queue_confidence,omitempty"`
+	FromTerminalID       uuid.UUID   `json:"from_terminal_id"`
+	ToTerminalID         uuid.UUID   `json:"to_terminal_id"`
+	TravelTimeMinutes    int         `json:"travel_time_minutes"`
+	EstimatedWaitMinutes int         `json:"estimated_wait_minutes,omitempty"`
+	QueueConfidence      float32     `json:"queue_confidence,omitempty"`
+	Geometry             [][]float64 `json:"geometry,omitempty"`
+	DistanceMeters       *int        `json:"distance_meters,omitempty"`
 }
 
 // AlternativeRoute represents one possible path from origin to destination.

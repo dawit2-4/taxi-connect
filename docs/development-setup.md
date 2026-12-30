@@ -61,14 +61,27 @@ cd backend
 go run ./cmd/server
 ```
 - Server starts on `:8080`
-- Runs migrations `004_create_users.sql` and `005_seed_terminals_and_routes.sql` automatically
-- **Migrations 001–003 are intentionally commented out** — do not uncomment without inspecting and confirming database state
+- Runs migrations `001`–`008` automatically, tracked in `schema_migrations` (already-applied migrations are skipped)
 
 ### Verify Backend
 ```bash
 curl http://localhost:8080/health
 # Should return: OK
 ```
+
+### Seed Route Data
+Terminals, route edges, road geometry, and travel times are seeded in three steps, in this order:
+1. **Boot the backend once** (`go run ./cmd/server` from `backend/`) so migrations run, including `008_add_route_geometry.sql`.
+2. **Apply `backend/scripts/seed_addis_dev.sql`** — the 9 Addis Ababa terminals and 34 directed route edges.
+3. **Apply `backend/scripts/seed_route_geometry.sql`** — road geometry, road distance, and OSRM-based travel times for every edge (generated; idempotent, safe to re-run).
+
+```powershell
+Get-Content backend\scripts\seed_addis_dev.sql | docker exec -i taxi-postgis psql -U postgres -d taxi_connect
+Get-Content backend\scripts\seed_route_geometry.sql | docker exec -i taxi-postgis psql -U postgres -d taxi_connect
+```
+(Adjust the container name if yours differs; with a local PostgreSQL install, use `psql -U postgres -d taxi_connect -f <file>` instead.)
+
+Travel times are `max(5, round(OSRM car minutes × CALIBRATION_FACTOR))`. To recalibrate after validation rides, edit `CALIBRATION_FACTOR` in `backend/scripts/fetch_route_geometry.py`, re-run it to regenerate the seed, and re-apply step 3.
 
 ---
 

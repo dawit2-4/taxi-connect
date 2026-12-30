@@ -228,6 +228,15 @@ export function buildRouteMapGeometry(params: {
     );
 
     if (fromTerminal && toTerminal) {
+      // Prefer the seeded road path; fall back to a straight terminal-to-
+      // terminal line for edges without geometry yet.
+      const legCoordinates: [number, number][] =
+        segment.geometry && segment.geometry.length >= 2
+          ? segment.geometry
+          : [
+              [fromTerminal.longitude, fromTerminal.latitude],
+              [toTerminal.longitude, toTerminal.latitude],
+            ];
       minibusFeatures.push({
         type: "Feature",
         id: `schematic-leg-${index}`,
@@ -240,10 +249,7 @@ export function buildRouteMapGeometry(params: {
         },
         geometry: {
           type: "LineString",
-          coordinates: [
-            [fromTerminal.longitude, fromTerminal.latitude],
-            [toTerminal.longitude, toTerminal.latitude],
-          ],
+          coordinates: legCoordinates,
         },
       });
     }

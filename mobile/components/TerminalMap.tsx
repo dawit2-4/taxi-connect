@@ -498,7 +498,7 @@ export function TerminalMap({
           <View style={styles.legendRow}>
             <View style={styles.legendDashTeal} />
             <Text style={styles.legendLabel}>
-              Schematic terminal links (not road paths)
+              Route lines follow roads where available
             </Text>
           </View>
         </View>
