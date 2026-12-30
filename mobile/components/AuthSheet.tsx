@@ -2,8 +2,10 @@ import React, { useState } from "react";
 import {
   ActivityIndicator,
   Keyboard,
+  KeyboardAvoidingView,
   Platform,
   Pressable,
+  ScrollView,
   StatusBar,
   StyleSheet,
   Text,
@@ -13,6 +15,8 @@ import {
 import { useAuth } from "../hooks/useAuth";
 import { validateAuthInput } from "../services/authService";
 import { Colors, Radius, Shadows, Spacing, Typography } from "../theme";
+import { GlassPanel } from "./GlassPanel";
+import { MinibusIcon } from "./MinibusIcon";
 
 type AuthMode = "login" | "register";
 
@@ -21,6 +25,8 @@ interface AuthSheetProps {
   /** True when a previous session expired; shows the re-login notice. */
   sessionExpired: boolean;
   onClose: () => void;
+  /** Reopen the first-time walkthrough / user manual from the account view. */
+  onShowWalkthrough?: () => void;
 }
 
 const GENERIC_ERROR =
@@ -29,7 +35,12 @@ const GENERIC_ERROR =
 const LOGOUT_ERROR =
   "Could not log out. Please try again.";
 
-export function AuthSheet({ visible, sessionExpired, onClose }: AuthSheetProps) {
+export function AuthSheet({
+  visible,
+  sessionExpired,
+  onClose,
+  onShowWalkthrough,
+}: AuthSheetProps) {
   const { user, login, register, logout } = useAuth();
   const [mode, setMode] = useState<AuthMode>("login");
   const [email, setEmail] = useState("");
@@ -96,6 +107,11 @@ export function AuthSheet({ visible, sessionExpired, onClose }: AuthSheetProps) 
 
   return (
     <View style={styles.overlay} testID="auth-sheet">
+      <KeyboardAvoidingView
+        style={styles.keyboardAvoider}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+      >
+        <GlassPanel borderRadius={Radius.sheet} style={styles.sheet}>
       <View style={styles.header}>
         <Pressable
           accessibilityRole="button"
@@ -113,7 +129,17 @@ export function AuthSheet({ visible, sessionExpired, onClose }: AuthSheetProps) 
       </View>
 
       {user ? (
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
         <View style={styles.accountCard}>
+          <View style={styles.avatarCircle}>
+            <Text style={styles.avatarInitial}>
+              {user.email.trim().charAt(0).toUpperCase() || "?"}
+            </Text>
+          </View>
           <Text style={styles.accountLabel}>SIGNED IN AS</Text>
           <Text style={styles.accountEmail} numberOfLines={1}>
             {user.email}
@@ -123,6 +149,21 @@ export function AuthSheet({ visible, sessionExpired, onClose }: AuthSheetProps) 
             <Text style={styles.errorText} testID="auth-error">
               {error}
             </Text>
+          )}
+          {onShowWalkthrough && (
+            <Pressable
+              accessibilityRole="button"
+              testID="auth-walkthrough-button"
+              onPress={onShowWalkthrough}
+              style={({ pressed }) => [
+                styles.walkthroughButton,
+                pressed && styles.pressedOpacity,
+              ]}
+            >
+              <Text style={styles.walkthroughButtonText}>
+                How to use Taxi Connect
+              </Text>
+            </Pressable>
           )}
           <Pressable
             accessibilityRole="button"
@@ -142,8 +183,17 @@ export function AuthSheet({ visible, sessionExpired, onClose }: AuthSheetProps) 
             )}
           </Pressable>
         </View>
+        </ScrollView>
       ) : (
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
         <View style={styles.formCard}>
+          <View style={styles.brandMark}>
+            <MinibusIcon size={72} />
+          </View>
           {sessionExpired && (
             <View style={styles.noticeBanner}>
               <Text
@@ -237,7 +287,10 @@ export function AuthSheet({ visible, sessionExpired, onClose }: AuthSheetProps) 
               : "Your account is used to report queues. Queue reports need a logged-in account."}
           </Text>
         </View>
+        </ScrollView>
       )}
+        </GlassPanel>
+      </KeyboardAvoidingView>
     </View>
   );
 }
@@ -255,10 +308,19 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: Colors.background,
     paddingTop: topInset,
+    paddingHorizontal: Spacing.md,
+    paddingBottom: Spacing.md,
     zIndex: 50,
     elevation: 50,
+  },
+  keyboardAvoider: {
+    flex: 1,
+  },
+  sheet: {
+    flex: 1,
+    paddingTop: Spacing.lg,
+    ...Shadows.sheet,
   },
   header: {
     flexDirection: "row",
@@ -268,10 +330,10 @@ const styles = StyleSheet.create({
     paddingBottom: Spacing.md,
   },
   backButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: Colors.surface,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: Colors.surfaceSubtle,
     borderWidth: 1,
     borderColor: Colors.border,
     alignItems: "center",
@@ -287,113 +349,150 @@ const styles = StyleSheet.create({
     color: Colors.primaryText,
   },
   headerSpacer: {
-    width: 40,
+    width: 44,
+  },
+  scrollContent: {
+    paddingHorizontal: Spacing.lg,
+    paddingBottom: Spacing.xl,
   },
   formCard: {
-    marginHorizontal: Spacing.lg,
-    backgroundColor: Colors.surface,
-    borderRadius: Radius.xl,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    padding: Spacing.lg,
     gap: Spacing.sm,
-    ...Shadows.card,
   },
   accountCard: {
-    marginHorizontal: Spacing.lg,
-    backgroundColor: Colors.surface,
-    borderRadius: Radius.xl,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    padding: Spacing.lg,
     gap: Spacing.sm,
-    ...Shadows.card,
+    alignItems: "center",
+  },
+  brandMark: {
+    alignItems: "center",
+    paddingVertical: Spacing.md,
+  },
+  avatarCircle: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: Colors.accent,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: Spacing.xs,
+  },
+  avatarInitial: {
+    fontSize: 28,
+    fontWeight: "700",
+    color: Colors.onAccent,
   },
   noticeBanner: {
     backgroundColor: Colors.warningSoft,
-    borderRadius: Radius.md,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
+    borderRadius: Radius.xl,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.md,
   },
   noticeText: {
     ...Typography.caption,
     color: Colors.warning,
   },
   fieldLabel: {
-    fontSize: 10,
-    fontWeight: "800",
+    fontSize: 11,
+    fontWeight: "700",
     color: Colors.mutedText,
-    letterSpacing: 0.6,
+    letterSpacing: 1,
+    marginTop: Spacing.sm,
+    marginLeft: Spacing.lg,
   },
   input: {
     ...Typography.body,
+    fontSize: 16,
     color: Colors.primaryText,
-    fontWeight: "600",
-    backgroundColor: Colors.background,
+    backgroundColor: Colors.surfaceSubtle,
     borderWidth: 1,
     borderColor: Colors.border,
-    borderRadius: Radius.md,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 10,
+    borderRadius: Radius.pill,
+    paddingHorizontal: Spacing.xl,
+    minHeight: 54,
+    paddingVertical: 14,
   },
   errorText: {
     ...Typography.caption,
     color: Colors.error,
     fontWeight: "600",
+    marginLeft: Spacing.lg,
   },
   submitButton: {
-    backgroundColor: Colors.primary,
-    borderRadius: Radius.lg,
-    paddingVertical: 14,
+    backgroundColor: Colors.accent,
+    borderRadius: Radius.pill,
+    minHeight: 54,
+    paddingVertical: 15,
     alignItems: "center",
     justifyContent: "center",
-    marginTop: Spacing.sm,
+    marginTop: Spacing.md,
   },
   submitButtonDisabled: {
-    opacity: 0.7,
+    opacity: 0.55,
   },
   submitButtonText: {
     ...Typography.subtitle,
-    color: Colors.onPrimary,
+    color: Colors.onAccent,
     fontWeight: "700",
   },
   toggleButton: {
     alignItems: "center",
+    justifyContent: "center",
+    minHeight: 44,
     paddingVertical: Spacing.sm,
   },
   toggleText: {
     ...Typography.caption,
-    color: Colors.primary,
+    fontSize: 13,
+    color: Colors.accent,
     fontWeight: "700",
   },
   hintText: {
     ...Typography.caption,
-    color: Colors.mutedText,
+    color: Colors.secondaryText,
     textAlign: "center",
   },
   accountLabel: {
-    fontSize: 10,
-    fontWeight: "800",
+    fontSize: 11,
+    fontWeight: "700",
     color: Colors.mutedText,
-    letterSpacing: 0.6,
+    letterSpacing: 1,
   },
   accountEmail: {
     ...Typography.subtitle,
+    fontSize: 17,
     color: Colors.primaryText,
   },
   accountRole: {
     ...Typography.caption,
     color: Colors.secondaryText,
   },
-  logoutButton: {
-    backgroundColor: Colors.surface,
+  walkthroughButton: {
+    alignSelf: "stretch",
+    backgroundColor: Colors.primarySoft,
     borderWidth: 1,
-    borderColor: Colors.error,
-    borderRadius: Radius.lg,
-    paddingVertical: 12,
+    borderColor: Colors.accent,
+    borderRadius: Radius.pill,
+    minHeight: 52,
+    paddingVertical: 14,
     alignItems: "center",
     justifyContent: "center",
-    marginTop: Spacing.sm,
+    marginTop: Spacing.md,
+  },
+  walkthroughButtonText: {
+    ...Typography.subtitle,
+    color: Colors.accent,
+    fontWeight: "700",
+  },
+  logoutButton: {
+    alignSelf: "stretch",
+    backgroundColor: Colors.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: Colors.error,
+    borderRadius: Radius.pill,
+    minHeight: 52,
+    paddingVertical: 14,
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: Spacing.md,
   },
   logoutButtonText: {
     ...Typography.subtitle,
@@ -401,6 +500,7 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
   pressedOpacity: {
-    opacity: 0.88,
+    opacity: 0.85,
+    transform: [{ scale: 0.98 }],
   },
 });

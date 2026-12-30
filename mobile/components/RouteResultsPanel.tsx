@@ -359,20 +359,23 @@ export function RouteResultsPanel({
               </Text>
             </View>
 
-            <View style={styles.sequenceRow}>
+            <View style={styles.sequenceRow} testID={`route-timeline-${item.route_id}`}>
               {timeline.stops.map((stop, stopIdx) => (
                 <React.Fragment key={`${item.route_id}-${stop.terminalId}-${stopIdx}`}>
-                  {stopIdx > 0 && <Text style={styles.sequenceArrow}>→</Text>}
-                  <View
+                  {stopIdx > 0 && (
+                    <View style={styles.timelineConnector}>
+                      <View style={styles.timelineDot} />
+                    </View>
+                  )}
+                  <Text
                     style={[
-                      styles.stopChip,
-                      stop.role === "transfer" && styles.stopChipTransfer,
+                      styles.stopName,
+                      stop.role === "transfer" && styles.stopNameTransfer,
                     ]}
+                    numberOfLines={2}
                   >
-                    <Text style={styles.stopChipText} numberOfLines={1}>
-                      {stop.name}
-                    </Text>
-                  </View>
+                    {stop.name}
+                  </Text>
                 </React.Fragment>
               ))}
             </View>
@@ -402,18 +405,18 @@ const styles = StyleSheet.create({
   listContent: {
     paddingTop: Spacing.sm,
     paddingBottom: Spacing.xl,
-    gap: Spacing.sm,
+    gap: Spacing.md,
   },
   headerStack: {
-    gap: Spacing.sm,
+    gap: Spacing.md,
   },
   disclaimerBanner: {
     backgroundColor: Colors.warningSoft,
-    borderRadius: Radius.md,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
+    borderRadius: Radius.lg,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.md,
     borderWidth: 1,
-    borderColor: "#FDE68A",
+    borderColor: Colors.warning,
   },
   disclaimerText: {
     ...Typography.caption,
@@ -421,16 +424,16 @@ const styles = StyleSheet.create({
     lineHeight: 17,
   },
   routeCard: {
-    backgroundColor: Colors.surface,
-    borderRadius: Radius.lg,
+    backgroundColor: Colors.surfaceSubtle,
+    borderRadius: Radius.xl,
     borderWidth: 1,
-    borderColor: Colors.border,
-    padding: Spacing.md,
+    borderColor: Colors.glassBorder,
+    padding: Spacing.lg,
     gap: Spacing.sm,
   },
   routeCardSelected: {
     backgroundColor: Colors.primaryTint,
-    borderColor: Colors.primary,
+    borderColor: Colors.accent,
     borderWidth: 1.5,
   },
   routeCardPressed: {
@@ -443,19 +446,14 @@ const styles = StyleSheet.create({
     gap: Spacing.sm,
   },
   timeHeadlineWrap: {
-    flexDirection: "row",
-    alignItems: "baseline",
-    gap: Spacing.xs,
     flexShrink: 1,
   },
   totalTimeValue: {
-    fontSize: 22,
-    fontWeight: "800",
+    ...Typography.displayNumber,
     color: Colors.primaryText,
-    letterSpacing: -0.3,
   },
   totalTimeValueSelected: {
-    color: Colors.primaryDark,
+    color: Colors.accent,
   },
   totalTimeCaption: {
     ...Typography.caption,
@@ -468,12 +466,15 @@ const styles = StyleSheet.create({
   },
   rankBadge: {
     backgroundColor: Colors.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: Colors.glassBorder,
     borderRadius: Radius.pill,
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 4,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 6,
   },
   rankBadgeSelected: {
-    backgroundColor: Colors.primary,
+    backgroundColor: Colors.accent,
+    borderColor: Colors.accent,
   },
   rankBadgeText: {
     ...Typography.caption,
@@ -481,7 +482,7 @@ const styles = StyleSheet.create({
     color: Colors.secondaryText,
   },
   rankBadgeTextSelected: {
-    color: Colors.onPrimary,
+    color: Colors.onAccent,
   },
   metricsRow: {
     flexDirection: "row",
@@ -492,47 +493,54 @@ const styles = StyleSheet.create({
   metricText: {
     ...Typography.body,
     fontWeight: "600",
-    color: Colors.primaryText,
+    color: Colors.secondaryText,
     fontSize: 13,
   },
   metricDot: {
     color: Colors.mutedText,
     fontWeight: "700",
   },
+  // Dotted journey timeline: terminal names joined by dotted connectors.
+  // Names shrink/wrap (never clip) so long names fit a 360px sheet.
   sequenceRow: {
     flexDirection: "row",
     flexWrap: "wrap",
     alignItems: "center",
-    gap: 5,
+    rowGap: 6,
+    marginTop: Spacing.xs,
   },
-  stopChip: {
-    backgroundColor: Colors.surfaceSubtle,
-    borderRadius: Radius.sm,
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 4,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  stopChipTransfer: {
-    backgroundColor: Colors.surface,
-    borderColor: Colors.primary,
-  },
-  stopChipText: {
-    ...Typography.caption,
+  stopName: {
+    ...Typography.body,
     color: Colors.primaryText,
     fontWeight: "600",
-    maxWidth: 140,
+    flexShrink: 1,
   },
-  sequenceArrow: {
-    ...Typography.caption,
-    color: Colors.primary,
-    fontWeight: "800",
+  stopNameTransfer: {
+    color: Colors.accent,
+  },
+  timelineConnector: {
+    flexGrow: 1,
+    flexBasis: 24,
+    minWidth: 18,
+    marginHorizontal: Spacing.sm,
+    borderTopWidth: 2,
+    borderStyle: "dotted",
+    borderColor: Colors.primarySoft,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  timelineDot: {
+    width: 7,
+    height: 7,
+    borderRadius: Radius.pill,
+    backgroundColor: Colors.accent,
+    marginTop: -4.5,
   },
   walkAndQueueRow: {
-    gap: 4,
-    paddingTop: 4,
+    gap: 6,
+    paddingTop: Spacing.sm,
     borderTopWidth: 1,
-    borderTopColor: Colors.border,
+    borderTopColor: Colors.glassBorder,
   },
   walkSummaryText: {
     ...Typography.caption,
@@ -542,14 +550,13 @@ const styles = StyleSheet.create({
     alignSelf: "flex-start",
     backgroundColor: Colors.primarySoft,
     borderRadius: Radius.pill,
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 2,
-    marginTop: 2,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 4,
   },
   confidenceText: {
     fontSize: 11,
     fontWeight: "700",
-    color: Colors.primaryDark,
+    color: Colors.accent,
   },
   confidenceUnavailableText: {
     fontSize: 11,
@@ -558,6 +565,10 @@ const styles = StyleSheet.create({
   stateBox: {
     alignItems: "center",
     justifyContent: "center",
+    backgroundColor: Colors.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: Colors.glassBorder,
+    borderRadius: Radius.xl,
     paddingVertical: Spacing.xl,
     paddingHorizontal: Spacing.lg,
     gap: Spacing.sm,
@@ -575,34 +586,40 @@ const styles = StyleSheet.create({
   },
   resolvedHint: {
     ...Typography.caption,
-    color: Colors.primaryDark,
+    color: Colors.accent,
     fontWeight: "600",
     textAlign: "center",
   },
   stateActions: {
     flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "center",
     gap: Spacing.sm,
     marginTop: Spacing.sm,
   },
   primaryAction: {
-    backgroundColor: Colors.primary,
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: 10,
-    borderRadius: Radius.md,
+    backgroundColor: Colors.accent,
+    paddingHorizontal: Spacing.xl,
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: Radius.pill,
   },
   primaryActionText: {
     ...Typography.caption,
-    color: Colors.onPrimary,
+    color: Colors.onAccent,
     fontWeight: "700",
     fontSize: 13,
   },
   secondaryAction: {
     backgroundColor: Colors.surfaceSubtle,
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: 10,
-    borderRadius: Radius.md,
+    paddingHorizontal: Spacing.xl,
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: Radius.pill,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: Colors.glassBorder,
   },
   secondaryActionText: {
     ...Typography.caption,

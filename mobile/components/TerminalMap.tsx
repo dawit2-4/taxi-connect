@@ -14,7 +14,7 @@ import { Colors, Radius, Shadows, Spacing, Typography } from "../theme";
 import { Coordinates, computeRegionBounds } from "../utils/geo";
 import { RouteMapGeometry } from "../utils/routeVisualization";
 
-const MAP_STYLE = "https://tiles.openfreemap.org/styles/liberty";
+const MAP_STYLE = "https://tiles.openfreemap.org/styles/dark";
 // Initial camera framing over Addis Ababa before real GPS coordinates resolve.
 const ADDIS_INITIAL_CENTER: [number, number] = [38.7578, 9.0054];
 
@@ -215,6 +215,7 @@ export function TerminalMap({
         key={styleRevision}
         style={styles.map}
         mapStyle={MAP_STYLE}
+        androidView="texture"
         attribution
         attributionPosition={{ left: 12, bottom: collapsedSheetHeight + 12 }}
         logo
@@ -707,7 +708,7 @@ const styles = StyleSheet.create({
     position: "absolute",
     left: Spacing.lg,
     right: 76,
-    backgroundColor: "rgba(255, 255, 255, 0.94)",
+    backgroundColor: Colors.glass,
     borderRadius: Radius.md,
     borderWidth: 1,
     borderColor: Colors.border,

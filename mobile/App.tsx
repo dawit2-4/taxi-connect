@@ -5,15 +5,24 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { StyleSheet, View, useWindowDimensions } from "react-native";
+import {
+  BackHandler,
+  StyleSheet,
+  View,
+  useWindowDimensions,
+} from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { AuthSheet } from "./components/AuthSheet";
 import { FloatingSearchBar } from "./components/FloatingSearchBar";
+import { LiveQueueCard } from "./components/LiveQueueCard";
 import { NearbyTerminalsSheet } from "./components/NearbyTerminalsSheet";
 import { QueueCorridor } from "./components/QueueEstimateCard";
 import { QueueReportSheet } from "./components/QueueReportSheet";
 import { RouteSearchSheet } from "./components/RouteSearchSheet";
+import { SplashAnimation } from "./components/SplashAnimation";
 import { TerminalMap } from "./components/TerminalMap";
+import { WalkthroughSheet } from "./components/WalkthroughSheet";
+import { GlassBlurTarget } from "./components/GlassPanel";
 import { AuthProvider, useAuth } from "./hooks/useAuth";
 import {
   NearbyTerminal,
@@ -29,11 +38,44 @@ import {
   Terminal,
   fetchAllTerminals,
 } from "./services/terminalService";
+import {
+  hasSeenWalkthrough,
+  markWalkthroughSeen,
+} from "./services/walkthroughStorage";
 import { Colors } from "./theme";
 import {
   buildRouteMapGeometry,
   buildTerminalMap,
 } from "./utils/routeVisualization";
+
+export type TopmostSheet =
+  | "walkthrough"
+  | "queueReport"
+  | "auth"
+  | "search"
+  | "terminal";
+
+/**
+ * Which open sheet the Android hardware back button should close first,
+ * in visual z-order (walkthrough renders on top of everything, then the
+ * report sheet, auth, route search, then the selected-terminal detail in
+ * the nearby sheet). Returns null when nothing is open so the OS default
+ * (exit) applies.
+ */
+export function getTopmostSheet(state: {
+  walkthroughOpen: boolean;
+  queueReportOpen: boolean;
+  authOpen: boolean;
+  searchOpen: boolean;
+  terminalSelected: boolean;
+}): TopmostSheet | null {
+  if (state.walkthroughOpen) return "walkthrough";
+  if (state.queueReportOpen) return "queueReport";
+  if (state.authOpen) return "auth";
+  if (state.searchOpen) return "search";
+  if (state.terminalSelected) return "terminal";
+  return null;
+}
 
 export default function App() {
   return (
@@ -63,6 +105,10 @@ function AppContent() {
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [isQueueReportOpen, setIsQueueReportOpen] = useState(false);
+  // Opening splash overlays the app briefly on cold open; the app renders
+  // and loads underneath it, so it never delays data.
+  const [isSplashVisible, setIsSplashVisible] = useState(true);
+  const [isWalkthroughOpen, setIsWalkthroughOpen] = useState(false);
   const [pendingQueueReport, setPendingQueueReport] = useState(false);
   const pendingAuthSeenRef = useRef(false);
   const { status: authStatus, token, user, sessionExpired, dismissSessionExpired } =
@@ -103,6 +149,85 @@ function AppContent() {
     setIsAuthOpen(false);
     dismissSessionExpired();
   }, [dismissSessionExpired]);
+
+  const handleCloseWalkthrough = useCallback(() => {
+    setIsWalkthroughOpen(false);
+    void markWalkthroughSeen();
+  }, []);
+
+  // First-time walkthrough: show once after the first successful login or
+  // registration in this session (unauthenticated -> authenticated). A
+  // restored session on cold open (loading -> authenticated) does not
+  // trigger it, and neither does a login that was started from
+  // "Report queue" — that user is mid-task and returns to the form; the
+  // walkthrough stays unseen for their next login, and is always
+  // replayable from the account view.
+  const prevAuthStatusRef = useRef(authStatus);
+  useEffect(() => {
+    const prev = prevAuthStatusRef.current;
+    prevAuthStatusRef.current = authStatus;
+    if (
+      prev !== "unauthenticated" ||
+      authStatus !== "authenticated" ||
+      pendingQueueReport
+    ) {
+      return;
+    }
+    let cancelled = false;
+    void hasSeenWalkthrough().then((seen) => {
+      if (!cancelled && !seen) {
+        setIsWalkthroughOpen(true);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [authStatus, pendingQueueReport]);
+
+  // Android hardware back closes the topmost open sheet instead of
+  // exiting the app; with nothing open the OS default applies.
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener(
+      "hardwareBackPress",
+      () => {
+        const topmost = getTopmostSheet({
+          walkthroughOpen: isWalkthroughOpen,
+          queueReportOpen: isQueueReportOpen,
+          authOpen: isAuthOpen,
+          searchOpen: isSearchOpen,
+          terminalSelected: selectedTerminalId !== null,
+        });
+        switch (topmost) {
+          case "walkthrough":
+            handleCloseWalkthrough();
+            return true;
+          case "queueReport":
+            setIsQueueReportOpen(false);
+            return true;
+          case "auth":
+            handleCloseAuth();
+            return true;
+          case "search":
+            setIsSearchOpen(false);
+            return true;
+          case "terminal":
+            setSelectedTerminalId(null);
+            return true;
+          default:
+            return false;
+        }
+      },
+    );
+    return () => subscription.remove();
+  }, [
+    isWalkthroughOpen,
+    isQueueReportOpen,
+    isAuthOpen,
+    isSearchOpen,
+    selectedTerminalId,
+    handleCloseAuth,
+    handleCloseWalkthrough,
+  ]);
   const [origin, setOrigin] = useState<SelectedLocation | null>(null);
   const [destination, setDestination] = useState<SelectedLocation | null>(null);
   const [confirmedTrip, setConfirmedTrip] = useState<RouteSearchPayload | null>(
@@ -331,21 +456,23 @@ function AppContent() {
 
   return (
     <View style={styles.container}>
-      <StatusBar style="dark" />
+      <StatusBar style="light" />
 
-      <TerminalMap
-        userLocation={userLocation}
-        terminals={terminals}
-        selectedTerminal={selectedTerminal}
-        origin={origin}
-        destination={destination}
-        routeGeometry={routeGeometry}
-        selectedRouteId={selectedRouteId}
-        onSelectTerminal={handleSelectTerminal}
-        onRecenter={handleRecenter}
-        collapsedSheetHeight={collapsedHeight}
-        focusTrigger={focusTrigger}
-      />
+      <GlassBlurTarget style={styles.mapBlurTarget}>
+        <TerminalMap
+          userLocation={userLocation}
+          terminals={terminals}
+          selectedTerminal={selectedTerminal}
+          origin={origin}
+          destination={destination}
+          routeGeometry={routeGeometry}
+          selectedRouteId={selectedRouteId}
+          onSelectTerminal={handleSelectTerminal}
+          onRecenter={handleRecenter}
+          collapsedSheetHeight={collapsedHeight}
+          focusTrigger={focusTrigger}
+        />
+      </GlassBlurTarget>
 
       <FloatingSearchBar
         terminalCount={terminals.length}
@@ -356,6 +483,12 @@ function AppContent() {
         onPress={() => setIsSearchOpen(true)}
         onClearTrip={handleClearTrip}
         onAuthPress={() => setIsAuthOpen(true)}
+      />
+
+      <LiveQueueCard
+        corridor={queueCorridor}
+        estimate={queueEstimate}
+        live={queueSocketStatus === "live"}
       />
 
       <NearbyTerminalsSheet
@@ -423,6 +556,7 @@ function AppContent() {
         visible={isAuthOpen}
         sessionExpired={sessionExpired}
         onClose={handleCloseAuth}
+        onShowWalkthrough={() => setIsWalkthroughOpen(true)}
       />
 
       {queueCorridor && (
@@ -434,6 +568,15 @@ function AppContent() {
           onSessionExpired={handleQueueSessionExpired}
         />
       )}
+
+      <WalkthroughSheet
+        visible={isWalkthroughOpen}
+        onClose={handleCloseWalkthrough}
+      />
+
+      {isSplashVisible && (
+        <SplashAnimation onFinish={() => setIsSplashVisible(false)} />
+      )}
     </View>
   );
 }
@@ -442,5 +585,8 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Colors.background,
+  },
+  mapBlurTarget: {
+    ...StyleSheet.absoluteFill,
   },
 });

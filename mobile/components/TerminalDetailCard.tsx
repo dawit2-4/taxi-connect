@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { NearbyTerminal } from "../hooks/useNearbyTerminals";
 import { Colors, Radius, Spacing, Typography } from "../theme";
 import { formatDistance } from "../utils/geo";
+import { MinibusIcon } from "./MinibusIcon";
 
 interface TerminalDetailCardProps {
   terminal: NearbyTerminal;
@@ -18,6 +19,9 @@ export function TerminalDetailCard({
   return (
     <View style={styles.card} testID="terminal-detail-card">
       <View style={styles.headerRow}>
+        <View style={styles.iconCircle}>
+          <MinibusIcon size={32} />
+        </View>
         <View style={styles.titleBlock}>
           <View style={styles.badge}>
             <Text style={styles.badgeText}>Selected terminal</Text>
@@ -30,7 +34,10 @@ export function TerminalDetailCard({
           accessibilityRole="button"
           accessibilityLabel="Close terminal details"
           onPress={onClose}
-          style={styles.closeButton}
+          style={({ pressed }) => [
+            styles.closeButton,
+            pressed && styles.pressed,
+          ]}
         >
           <Text style={styles.closeText}>×</Text>
         </Pressable>
@@ -38,15 +45,8 @@ export function TerminalDetailCard({
 
       <View style={styles.metaRow}>
         <View style={styles.metaPill}>
-          <Text style={styles.metaLabel}>Distance</Text>
           <Text style={styles.metaValue}>
             {formatDistance(terminal.distanceMeters)} away
-          </Text>
-        </View>
-        <View style={styles.metaPill}>
-          <Text style={styles.metaLabel}>Coordinates</Text>
-          <Text style={styles.metaValue}>
-            {terminal.latitude.toFixed(4)}, {terminal.longitude.toFixed(4)}
           </Text>
         </View>
       </View>
@@ -55,7 +55,10 @@ export function TerminalDetailCard({
         <Pressable
           accessibilityRole="button"
           onPress={() => onFocusTerminal(terminal)}
-          style={styles.focusButton}
+          style={({ pressed }) => [
+            styles.focusButton,
+            pressed && styles.pressed,
+          ]}
         >
           <Text style={styles.focusButtonText}>Center on map</Text>
         </Pressable>
@@ -67,17 +70,29 @@ export function TerminalDetailCard({
 const styles = StyleSheet.create({
   card: {
     backgroundColor: Colors.primaryTint,
-    borderRadius: Radius.lg,
+    borderRadius: Radius.xl,
     borderWidth: 1,
-    borderColor: Colors.primary,
-    padding: Spacing.md,
+    borderColor: Colors.accent,
+    padding: Spacing.lg,
     marginBottom: Spacing.md,
+  },
+  pressed: {
+    opacity: 0.9,
   },
   headerRow: {
     flexDirection: "row",
-    alignItems: "flex-start",
-    justifyContent: "space-between",
-    gap: Spacing.sm,
+    alignItems: "center",
+    gap: Spacing.md,
+  },
+  iconCircle: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: Colors.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: Colors.glassBorder,
+    alignItems: "center",
+    justifyContent: "center",
   },
   titleBlock: {
     flex: 1,
@@ -85,33 +100,33 @@ const styles = StyleSheet.create({
   badge: {
     alignSelf: "flex-start",
     backgroundColor: Colors.primarySoft,
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 3,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 4,
     borderRadius: Radius.pill,
     marginBottom: 6,
   },
   badgeText: {
     fontSize: 11,
     fontWeight: "700",
-    color: Colors.primaryDark,
+    color: Colors.accent,
   },
   name: {
     ...Typography.h2,
     color: Colors.primaryText,
   },
   closeButton: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: Colors.surface,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: Colors.surfaceSubtle,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: Colors.glassBorder,
   },
   closeText: {
-    fontSize: 18,
-    lineHeight: 20,
+    fontSize: 20,
+    lineHeight: 22,
     color: Colors.secondaryText,
     fontWeight: "600",
   },
@@ -122,39 +137,33 @@ const styles = StyleSheet.create({
     marginTop: Spacing.md,
   },
   metaPill: {
-    backgroundColor: Colors.surface,
-    borderRadius: Radius.md,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 6,
+    backgroundColor: Colors.surfaceSubtle,
+    borderRadius: Radius.pill,
+    paddingHorizontal: Spacing.lg,
+    minHeight: 44,
+    justifyContent: "center",
     borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  metaLabel: {
-    fontSize: 10,
-    fontWeight: "700",
-    color: Colors.mutedText,
-    textTransform: "uppercase",
-    letterSpacing: 0.4,
+    borderColor: Colors.glassBorder,
   },
   metaValue: {
-    ...Typography.caption,
-    color: Colors.primaryText,
+    fontSize: 14,
+    color: Colors.accent,
     fontWeight: "700",
-    marginTop: 2,
   },
   actionsRow: {
     marginTop: Spacing.md,
     flexDirection: "row",
   },
   focusButton: {
-    backgroundColor: Colors.primary,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 8,
-    borderRadius: Radius.md,
+    backgroundColor: Colors.accent,
+    paddingHorizontal: Spacing.xl,
+    minHeight: 48,
+    justifyContent: "center",
+    borderRadius: Radius.pill,
   },
   focusButtonText: {
-    ...Typography.caption,
-    color: Colors.onPrimary,
+    fontSize: 14,
+    color: Colors.onAccent,
     fontWeight: "700",
   },
 });

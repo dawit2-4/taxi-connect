@@ -87,7 +87,7 @@ describe("QueueEstimateCard", () => {
   });
 
   it("renders low_confidence as early, unverified reports", async () => {
-    const { getByText } = await renderCard(
+    const { getByText, getAllByText, getByTestId } = await renderCard(
       baseEstimate({
         status: "low_confidence",
         current_wait_time: 10,
@@ -101,13 +101,15 @@ describe("QueueEstimateCard", () => {
 
     expect(getByText("Early reports — not verified yet")).toBeTruthy();
     expect(getByText("~10 min wait (approximate)")).toBeTruthy();
+    await fireEvent.press(getByTestId("queue-details-toggle"));
     expect(getByText(/Confidence 40%/)).toBeTruthy();
-    expect(getByText(/Crowd: Moderate/)).toBeTruthy();
+    // Crowd shows in the strip and again in the expanded meta line.
+    expect(getAllByText(/Crowd: Moderate/).length).toBeGreaterThanOrEqual(1);
     expect(getByText(/2 reports from 2 riders/)).toBeTruthy();
   });
 
   it("renders supported as verified with confidence and sample size", async () => {
-    const { getByText } = await renderCard(
+    const { getByText, getAllByText, getByTestId } = await renderCard(
       baseEstimate({
         status: "supported",
         current_wait_time: 12,
@@ -122,7 +124,8 @@ describe("QueueEstimateCard", () => {
 
     expect(getByText(/Verified by 4 riders · confidence 82%/)).toBeTruthy();
     expect(getByText("~12 min wait")).toBeTruthy();
-    expect(getByText(/Crowd: Very busy/)).toBeTruthy();
+    expect(getAllByText(/Crowd: Very busy/).length).toBeGreaterThanOrEqual(1);
+    await fireEvent.press(getByTestId("queue-details-toggle"));
     expect(getByText(/Avg queue ~30 people/)).toBeTruthy();
     expect(getByText(/5 reports from 4 riders/)).toBeTruthy();
   });
@@ -176,5 +179,52 @@ describe("QueueEstimateCard", () => {
     const notLive = await renderCard(baseEstimate());
     expect(notLive.queryByTestId("queue-live-indicator")).toBeNull();
     expect(notLive.queryByText("● Live")).toBeNull();
+  });
+
+  it("expands to stat trio and confidence bar, and collapses again", async () => {
+    const { getByTestId, getByText, queryByTestId } = await renderCard(
+      baseEstimate({
+        status: "supported",
+        current_wait_time: 8,
+        confidence_score: 0.72,
+        reported_count: 6,
+        distinct_reporters: 4,
+        wait_report_count: 4,
+        dominant_crowd_level: "moderate",
+        average_queue_length: 25,
+      }),
+    );
+
+    const toggle = getByTestId("queue-details-toggle");
+    expect(toggle.props.accessibilityState).toEqual({ expanded: false });
+    expect(queryByTestId("queue-estimate-details")).toBeNull();
+
+    await fireEvent.press(toggle);
+    expect(getByTestId("queue-details-toggle").props.accessibilityState).toEqual(
+      { expanded: true },
+    );
+    expect(getByTestId("queue-estimate-details")).toBeTruthy();
+    expect(getByText("~25")).toBeTruthy();
+    expect(getByText("people in queue")).toBeTruthy();
+    expect(getByText("6")).toBeTruthy();
+    expect(getByText("reports")).toBeTruthy();
+    expect(getByText("72%")).toBeTruthy();
+    expect(getByTestId("queue-confidence-bar").props.accessibilityValue).toEqual(
+      { min: 0, max: 100, now: 72 },
+    );
+    // Honest label and report action stay visible while expanded.
+    expect(getByText(/Verified by 4 riders/)).toBeTruthy();
+    expect(getByTestId("queue-report-button")).toBeTruthy();
+
+    await fireEvent.press(getByTestId("queue-details-toggle"));
+    expect(queryByTestId("queue-estimate-details")).toBeNull();
+  });
+
+  it("shows an em dash instead of inventing an average queue length", async () => {
+    const { getByTestId, getByText } = await renderCard(baseEstimate());
+    await fireEvent.press(getByTestId("queue-details-toggle"));
+    expect(getByText("—")).toBeTruthy();
+    expect(getByText("0")).toBeTruthy();
+    expect(getByText("0%")).toBeTruthy();
   });
 });

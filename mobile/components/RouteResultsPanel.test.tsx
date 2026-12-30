@@ -133,6 +133,10 @@ describe("RouteResultsPanel", () => {
     expect(getByText("1 transfer · 2 legs")).toBeTruthy();
     expect(getByText("Direct · 1 leg")).toBeTruthy();
     expect(getByText("Mexico")).toBeTruthy();
+    // Dotted journey timeline names every stop of the transfer route.
+    expect(getByTestId("route-timeline-route-transfer")).toBeTruthy();
+    expect(getAllByText("Megenagna").length).toBeGreaterThanOrEqual(1);
+    expect(getAllByText("Garment").length).toBeGreaterThanOrEqual(1);
     expect(getAllByText(/310 m walk to board · 180 m walk after alight/)).toHaveLength(
       2,
     );

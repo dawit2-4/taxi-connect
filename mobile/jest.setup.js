@@ -64,3 +64,15 @@ jest.mock("@maplibre/maplibre-react-native", () => {
 
   return { Map, Camera, Marker, GeoJSONSource, Layer };
 });
+
+// Mock expo-blur (native module) as plain Views for tests.
+jest.mock("expo-blur", () => {
+  const React = require("react");
+  const { View } = require("react-native");
+  const BlurView = ({ children, style, testID }) =>
+    React.createElement(View, { style, testID: testID ?? "blur-view" }, children);
+  const BlurTargetView = React.forwardRef(({ children, style }, ref) =>
+    React.createElement(View, { style, ref, testID: "blur-target" }, children),
+  );
+  return { BlurView, BlurTargetView };
+});

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Keyboard,
+  KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
@@ -21,7 +22,9 @@ import {
   buildRouteSearchPayload,
   validateRouteSelection,
 } from "../services/terminalService";
-import { Colors, Radius, Shadows, Spacing, Typography } from "../theme";
+import { Colors, Radius, Spacing, Typography } from "../theme";
+import { GlassPanel } from "./GlassPanel";
+import { MinibusIcon } from "./MinibusIcon";
 import { Coordinates, formatDistance } from "../utils/geo";
 
 type ActiveField = "origin" | "destination";
@@ -233,6 +236,11 @@ export function RouteSearchSheet({
 
   return (
     <View style={styles.overlay} testID="route-search-sheet">
+      <KeyboardAvoidingView
+        style={styles.keyboardAvoider}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+      >
+        <GlassPanel borderRadius={Radius.sheet} style={styles.sheet}>
       <View style={styles.header}>
         <Pressable
           accessibilityRole="button"
@@ -284,6 +292,7 @@ export function RouteSearchSheet({
                 accessibilityLabel="Clear origin"
                 testID="clear-origin-button"
                 onPress={handleClearOrigin}
+                hitSlop={10}
                 style={styles.clearBtn}
               >
                 <Text style={styles.clearBtnText}>×</Text>
@@ -291,7 +300,6 @@ export function RouteSearchSheet({
             )}
           </View>
 
-          <View style={styles.fieldDivider} />
 
           <View
             style={[
@@ -319,6 +327,7 @@ export function RouteSearchSheet({
                 accessibilityLabel="Clear destination"
                 testID="clear-destination-button"
                 onPress={handleClearDestination}
+                hitSlop={10}
                 style={styles.clearBtn}
               >
                 <Text style={styles.clearBtnText}>×</Text>
@@ -412,7 +421,7 @@ export function RouteSearchSheet({
             ]}
           >
             <View style={styles.terminalIconBadge}>
-              <Text style={styles.terminalIconText}>T</Text>
+              <MinibusIcon size={30} />
             </View>
             <View style={styles.resultTextWrap}>
               <Text style={styles.resultTitle} numberOfLines={1}>
@@ -510,6 +519,8 @@ export function RouteSearchSheet({
           <Text style={styles.findRoutesText}>Find Routes</Text>
         </Pressable>
       </View>
+        </GlassPanel>
+      </KeyboardAvoidingView>
     </View>
   );
 }
@@ -527,10 +538,18 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: Colors.background,
     paddingTop: topInset,
+    paddingHorizontal: Spacing.md,
+    paddingBottom: Spacing.md,
     zIndex: 50,
     elevation: 50,
+  },
+  keyboardAvoider: {
+    flex: 1,
+  },
+  sheet: {
+    flex: 1,
+    paddingTop: Spacing.lg,
   },
   header: {
     flexDirection: "row",
@@ -540,12 +559,12 @@ const styles = StyleSheet.create({
     paddingBottom: Spacing.md,
   },
   backButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: Colors.surface,
+    width: 44,
+    height: 44,
+    borderRadius: Radius.pill,
+    backgroundColor: Colors.surfaceSubtle,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: Colors.glassBorder,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -559,19 +578,18 @@ const styles = StyleSheet.create({
     color: Colors.primaryText,
   },
   headerSpacer: {
-    width: 40,
+    width: 44,
   },
   inputsCard: {
     flexDirection: "row",
     alignItems: "center",
     marginHorizontal: Spacing.lg,
-    backgroundColor: Colors.surface,
+    backgroundColor: Colors.surfaceSubtle,
     borderRadius: Radius.xl,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: Colors.glassBorder,
     padding: Spacing.md,
     gap: Spacing.sm,
-    ...Shadows.card,
   },
   rail: {
     width: 18,
@@ -579,36 +597,44 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   originDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
+    width: 11,
+    height: 11,
+    borderRadius: Radius.pill,
     borderWidth: 2.5,
-    borderColor: Colors.primary,
-    backgroundColor: Colors.surface,
+    borderColor: Colors.accent,
+    backgroundColor: "transparent",
   },
   railLine: {
-    width: 1.5,
-    height: 36,
-    backgroundColor: Colors.border,
-    marginVertical: 4,
+    width: 0,
+    height: 40,
+    borderLeftWidth: 2,
+    borderStyle: "dotted",
+    borderColor: Colors.handle,
+    marginVertical: 5,
   },
   destinationSquare: {
-    width: 10,
-    height: 10,
-    borderRadius: 2.5,
-    backgroundColor: Colors.terminalWarning,
+    width: 11,
+    height: 11,
+    borderRadius: 3,
+    backgroundColor: Colors.accent,
   },
   fieldsColumn: {
     flex: 1,
+    gap: Spacing.sm,
   },
   inputRow: {
     flexDirection: "row",
     alignItems: "center",
-    borderRadius: Radius.md,
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 4,
+    borderRadius: Radius.lg,
+    borderWidth: 1,
+    borderColor: Colors.glassBorder,
+    backgroundColor: Colors.surfaceSubtle,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 6,
+    minHeight: 56,
   },
   inputRowFocused: {
+    borderColor: Colors.accent,
     backgroundColor: Colors.primaryTint,
   },
   inputWrap: {
@@ -628,9 +654,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 0,
   },
   clearBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 32,
+    height: 32,
+    borderRadius: Radius.pill,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -639,25 +665,20 @@ const styles = StyleSheet.create({
     color: Colors.secondaryText,
     lineHeight: 22,
   },
-  fieldDivider: {
-    height: 1,
-    backgroundColor: Colors.border,
-    marginVertical: 4,
-  },
   swapButton: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 44,
+    height: 44,
+    borderRadius: Radius.pill,
     backgroundColor: Colors.surfaceSubtle,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: Colors.glassBorder,
     alignItems: "center",
     justifyContent: "center",
   },
   swapButtonText: {
     fontSize: 17,
     fontWeight: "700",
-    color: Colors.primary,
+    color: Colors.accent,
   },
   quickActionRow: {
     paddingHorizontal: Spacing.lg,
@@ -667,21 +688,21 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     alignSelf: "flex-start",
-    backgroundColor: Colors.surface,
+    backgroundColor: Colors.surfaceSubtle,
     borderRadius: Radius.pill,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: Colors.glassBorder,
     paddingHorizontal: Spacing.md,
-    paddingVertical: 8,
+    minHeight: 44,
     gap: 6,
   },
   currentLocationChipActive: {
     backgroundColor: Colors.primaryTint,
-    borderColor: Colors.primary,
+    borderColor: Colors.accent,
   },
   currentLocationIcon: {
     fontSize: 15,
-    color: Colors.primary,
+    color: Colors.accent,
     fontWeight: "700",
   },
   currentLocationText: {
@@ -690,13 +711,13 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
   currentLocationTextActive: {
-    color: Colors.primaryDark,
+    color: Colors.accent,
   },
   noticeBanner: {
     marginHorizontal: Spacing.lg,
     marginTop: Spacing.sm,
     backgroundColor: Colors.warningSoft,
-    borderRadius: Radius.md,
+    borderRadius: Radius.lg,
     paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.sm,
   },
@@ -731,35 +752,33 @@ const styles = StyleSheet.create({
   resultRow: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: Colors.surface,
-    borderRadius: Radius.lg,
+    backgroundColor: Colors.surfaceSubtle,
+    borderRadius: Radius.xl,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: Colors.glassBorder,
     padding: Spacing.md,
     marginBottom: Spacing.sm,
     gap: Spacing.md,
+    minHeight: 64,
   },
   resultRowPressed: {
-    backgroundColor: Colors.surfaceSubtle,
+    backgroundColor: Colors.primaryTint,
   },
   terminalIconBadge: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 46,
+    height: 46,
+    borderRadius: Radius.pill,
     backgroundColor: Colors.primarySoft,
     alignItems: "center",
     justifyContent: "center",
   },
-  terminalIconText: {
-    fontSize: 15,
-    fontWeight: "800",
-    color: Colors.primaryDark,
-  },
   placeIconBadge: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 46,
+    height: 46,
+    borderRadius: Radius.pill,
     backgroundColor: Colors.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: Colors.glassBorder,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -781,24 +800,22 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   distanceChip: {
-    backgroundColor: Colors.background,
+    backgroundColor: Colors.primarySoft,
     borderRadius: Radius.pill,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderWidth: 1,
-    borderColor: Colors.border,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
   },
   distanceChipText: {
     fontSize: 11,
     fontWeight: "700",
-    color: Colors.primaryText,
+    color: Colors.accent,
   },
   stateBanner: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     backgroundColor: Colors.errorSoft,
-    borderRadius: Radius.md,
+    borderRadius: Radius.lg,
     paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.sm,
     marginBottom: Spacing.sm,
@@ -810,10 +827,14 @@ const styles = StyleSheet.create({
     color: Colors.error,
   },
   retryPill: {
-    backgroundColor: Colors.surface,
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 5,
-    borderRadius: Radius.sm,
+    backgroundColor: Colors.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: Colors.glassBorder,
+    paddingHorizontal: Spacing.md,
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: Radius.pill,
   },
   retryPillText: {
     ...Typography.caption,
@@ -831,9 +852,6 @@ const styles = StyleSheet.create({
     marginTop: Spacing.sm,
   },
   footer: {
-    backgroundColor: Colors.surface,
-    borderTopWidth: 1,
-    borderTopColor: Colors.border,
     paddingHorizontal: Spacing.lg,
     paddingTop: Spacing.md,
     paddingBottom: Platform.OS === "ios" ? 28 : Spacing.lg,
@@ -846,9 +864,9 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
   findRoutesButton: {
-    backgroundColor: Colors.primary,
-    borderRadius: Radius.lg,
-    paddingVertical: 14,
+    backgroundColor: Colors.accent,
+    borderRadius: Radius.pill,
+    minHeight: 56,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -857,7 +875,7 @@ const styles = StyleSheet.create({
   },
   findRoutesText: {
     ...Typography.subtitle,
-    color: Colors.onPrimary,
+    color: Colors.onAccent,
     fontWeight: "700",
   },
   pressedOpacity: {
