@@ -27,6 +27,13 @@ interface AuthSheetProps {
   onClose: () => void;
   /** Reopen the first-time walkthrough / user manual from the account view. */
   onShowWalkthrough?: () => void;
+  /**
+   * Mandatory auth gate (Dawit's instruction): full-screen, opaque, no
+   * close/skip — a logged-out user must log in or create an account
+   * before using the app. Same form logic as the sheet; only the chrome
+   * changes. onClose is never invoked in gate mode.
+   */
+  gate?: boolean;
 }
 
 const GENERIC_ERROR =
@@ -40,6 +47,7 @@ export function AuthSheet({
   sessionExpired,
   onClose,
   onShowWalkthrough,
+  gate = false,
 }: AuthSheetProps) {
   const { user, login, register, logout } = useAuth();
   const [mode, setMode] = useState<AuthMode>("login");
@@ -106,24 +114,37 @@ export function AuthSheet({
   };
 
   return (
-    <View style={styles.overlay} testID="auth-sheet">
+    <View
+      style={[styles.overlay, gate && styles.gateOverlay]}
+      testID={gate ? "auth-gate" : "auth-sheet"}
+    >
       <KeyboardAvoidingView
         style={styles.keyboardAvoider}
         behavior={Platform.OS === "ios" ? "padding" : "height"}
       >
         <GlassPanel borderRadius={Radius.sheet} style={styles.sheet}>
       <View style={styles.header}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Close account"
-          testID="auth-close-button"
-          onPress={handleClose}
-          style={styles.backButton}
-        >
-          <Text style={styles.backButtonText}>←</Text>
-        </Pressable>
+        {gate && !user ? (
+          <View style={styles.headerSpacer} />
+        ) : (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Close account"
+            testID="auth-close-button"
+            onPress={handleClose}
+            style={styles.backButton}
+          >
+            <Text style={styles.backButtonText}>←</Text>
+          </Pressable>
+        )}
         <Text style={styles.headerTitle}>
-          {user ? "Your account" : mode === "login" ? "Log in" : "Create account"}
+          {user
+            ? "Your account"
+            : gate
+              ? "Welcome to Taxi Connect"
+              : mode === "login"
+                ? "Log in"
+                : "Create account"}
         </Text>
         <View style={styles.headerSpacer} />
       </View>
@@ -313,6 +334,10 @@ const styles = StyleSheet.create({
     paddingBottom: Spacing.md,
     zIndex: 50,
     elevation: 50,
+  },
+  gateOverlay: {
+    // Opaque so the app behind is never visible or reachable logged out.
+    backgroundColor: Colors.background,
   },
   keyboardAvoider: {
     flex: 1,

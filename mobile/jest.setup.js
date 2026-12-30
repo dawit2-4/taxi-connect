@@ -76,3 +76,35 @@ jest.mock("expo-blur", () => {
   );
   return { BlurView, BlurTargetView };
 });
+
+// Mock react-native-svg (native module) as plain Views for tests; the
+// artwork structure is asserted via accessibility labels, not pixels.
+jest.mock("react-native-svg", () => {
+  const React = require("react");
+  const { View } = require("react-native");
+  const make = (name) => {
+    const Component = ({ children, style, testID }) =>
+      React.createElement(
+        View,
+        { style, testID: testID ?? `svg-${name}` },
+        children,
+      );
+    Component.displayName = name;
+    return Component;
+  };
+  const Svg = make("Svg");
+  return {
+    __esModule: true,
+    default: Svg,
+    Svg,
+    Circle: make("Circle"),
+    ClipPath: make("ClipPath"),
+    Defs: make("Defs"),
+    G: make("G"),
+    LinearGradient: make("LinearGradient"),
+    Path: make("Path"),
+    RadialGradient: make("RadialGradient"),
+    Rect: make("Rect"),
+    Stop: make("Stop"),
+  };
+});
