@@ -8,6 +8,7 @@ import React, {
 import {
   BackHandler,
   StyleSheet,
+  Text,
   View,
   useWindowDimensions,
 } from "react-native";
@@ -110,40 +111,25 @@ function AppContent() {
   const [isSplashVisible, setIsSplashVisible] = useState(true);
   const [isWalkthroughOpen, setIsWalkthroughOpen] = useState(false);
   const [pendingQueueReport, setPendingQueueReport] = useState(false);
-  const pendingAuthSeenRef = useRef(false);
   const { status: authStatus, token, user, sessionExpired, dismissSessionExpired } =
     useAuth();
 
-  // After a login that was started from "Report queue" (logged-out tap or a
-  // 401 mid-report), return to the report form. Dismissing the login sheet
-  // without logging in cancels the pending report.
-  useEffect(() => {
-    if (pendingQueueReport && isAuthOpen) {
-      pendingAuthSeenRef.current = true;
-    }
-  }, [pendingQueueReport, isAuthOpen]);
+  // Mandatory auth gate (Dawit's instruction): a logged-out user must log
+  // in or sign up before using the app — no guest browsing. The gate is
+  // opaque and has no dismiss; while the stored session is still being
+  // restored we show a loading overlay instead, so neither the gate nor
+  // the app ever flashes to the wrong user. The splash covers both until
+  // it finishes.
+  const isAuthGateVisible = authStatus === "unauthenticated";
+  const isRestoringSession = authStatus === "loading";
 
+  // After re-login following a 401 mid-report, return to the report form.
   useEffect(() => {
-    if (!pendingQueueReport || isAuthOpen) return;
-    if (authStatus === "authenticated") {
+    if (pendingQueueReport && authStatus === "authenticated") {
       setPendingQueueReport(false);
-      pendingAuthSeenRef.current = false;
       setIsQueueReportOpen(true);
-    } else if (
-      authStatus === "unauthenticated" &&
-      pendingAuthSeenRef.current
-    ) {
-      setPendingQueueReport(false);
-      pendingAuthSeenRef.current = false;
     }
-  }, [pendingQueueReport, isAuthOpen, authStatus]);
-
-  // An expired stored session reopens the login sheet with the notice.
-  useEffect(() => {
-    if (sessionExpired) {
-      setIsAuthOpen(true);
-    }
-  }, [sessionExpired]);
+  }, [pendingQueueReport, authStatus]);
 
   const handleCloseAuth = useCallback(() => {
     setIsAuthOpen(false);
@@ -190,6 +176,11 @@ function AppContent() {
     const subscription = BackHandler.addEventListener(
       "hardwareBackPress",
       () => {
+        // The splash and the mandatory auth gate cannot be bypassed with
+        // the back button.
+        if (isSplashVisible || isAuthGateVisible || isRestoringSession) {
+          return true;
+        }
         const topmost = getTopmostSheet({
           walkthroughOpen: isWalkthroughOpen,
           queueReportOpen: isQueueReportOpen,
@@ -220,6 +211,9 @@ function AppContent() {
     );
     return () => subscription.remove();
   }, [
+    isSplashVisible,
+    isAuthGateVisible,
+    isRestoringSession,
     isWalkthroughOpen,
     isQueueReportOpen,
     isAuthOpen,
@@ -574,6 +568,21 @@ function AppContent() {
         onClose={handleCloseWalkthrough}
       />
 
+      {isAuthGateVisible && (
+        <AuthSheet
+          gate
+          visible
+          sessionExpired={sessionExpired}
+          onClose={() => undefined}
+        />
+      )}
+
+      {isRestoringSession && !isSplashVisible && (
+        <View style={styles.restoringOverlay} testID="auth-restoring">
+          <Text style={styles.restoringText}>Taxi Connect</Text>
+        </View>
+      )}
+
       {isSplashVisible && (
         <SplashAnimation onFinish={() => setIsSplashVisible(false)} />
       )}
@@ -588,5 +597,18 @@ const styles = StyleSheet.create({
   },
   mapBlurTarget: {
     ...StyleSheet.absoluteFill,
+  },
+  restoringOverlay: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: Colors.background,
+    alignItems: "center",
+    justifyContent: "center",
+    zIndex: 50,
+    elevation: 50,
+  },
+  restoringText: {
+    fontSize: 28,
+    fontWeight: "700",
+    color: Colors.primaryText,
   },
 });

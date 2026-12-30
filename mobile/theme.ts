@@ -38,7 +38,14 @@ export const Colors = {
 
   // Minibus identity (original small blue/white glyph)
   minibusBlue: "#2F6FE0",
+  minibusBlueDark: "#1D4FA3",
+  minibusBlueLight: "#5B8DEF",
   minibusWhite: "#FFFFFF",
+  minibusWindow: "#12262B",
+  minibusWindowReflection: "rgba(255, 255, 255, 0.32)",
+  tireBlack: "#101314",
+  hubcap: "#D8DEE2",
+  headlight: "#FFE9A8",
 
   // Redat (conductor) illustration — splash animation + walkthrough art
   redatShirt: "#D64541",
