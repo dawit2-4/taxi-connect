@@ -9,6 +9,8 @@ import {
 } from "react-native";
 import { SelectedLocation } from "../services/terminalService";
 import { Colors, Radius, Shadows, Spacing, Typography } from "../theme";
+import { GlassPanel } from "./GlassPanel";
+import { MinibusIcon } from "./MinibusIcon";
 
 interface FloatingSearchBarProps {
   terminalCount: number;
@@ -45,72 +47,77 @@ export function FloatingSearchBar({
         accessibilityLabel="Open route search"
         testID="floating-search-bar"
         onPress={onPress}
-        style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
+        style={({ pressed }) => [styles.cardShadow, pressed && styles.pressed]}
       >
-        <View style={styles.topRow}>
-          <View style={styles.brandRow}>
-            <View style={styles.brandDot} />
-            <Text style={styles.brandText}>TAXI CONNECT</Text>
-          </View>
-          <View style={styles.topRightRow}>
-            <View style={styles.cityChip}>
-              <Text style={styles.cityChipText}>
-                {hasLocation ? `${terminalCount} nearby` : "Addis Ababa"}
-              </Text>
+        <GlassPanel borderRadius={32} style={styles.card}>
+          <View style={styles.topRow}>
+            <View style={styles.brandRow}>
+              <MinibusIcon size={34} />
+              <Text style={styles.brandText}>TAXI CONNECT</Text>
             </View>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Account"
-              testID="auth-button"
-              onPress={onAuthPress}
-              style={({ pressed }) => [
-                styles.authPill,
-                pressed && styles.cardPressed,
-              ]}
-            >
-              <Text
-                style={styles.authPillText}
-                numberOfLines={1}
-                ellipsizeMode="tail"
+            <View style={styles.topRightRow}>
+              <View style={styles.cityChip}>
+                <Text style={styles.cityChipText}>
+                  {hasLocation ? `${terminalCount} nearby` : "Addis Ababa"}
+                </Text>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Account"
+                testID="auth-button"
+                onPress={onAuthPress}
+                style={({ pressed }) => [
+                  styles.authPill,
+                  pressed && styles.pressed,
+                ]}
               >
-                {authLabel}
-              </Text>
-            </Pressable>
-          </View>
-        </View>
-
-        <View style={styles.searchRow}>
-          <View style={styles.searchIconCircle}>
-            <Text style={styles.searchIconText}>⌕</Text>
-          </View>
-          <Text
-            style={[
-              styles.placeholderText,
-              hasSelection && styles.selectedSummaryText,
-            ]}
-            numberOfLines={1}
-          >
-            {summaryText}
-          </Text>
-          {hasSelection ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Clear selected trip"
-              testID="clear-trip-button"
-              onPress={(e) => {
-                e.stopPropagation();
-                onClearTrip();
-              }}
-              style={styles.clearTripPill}
-            >
-              <Text style={styles.clearTripText}>Clear</Text>
-            </Pressable>
-          ) : (
-            <View style={styles.entryBadge}>
-              <Text style={styles.entryBadgeText}>Plan</Text>
+                <Text
+                  style={styles.authPillText}
+                  numberOfLines={1}
+                  ellipsizeMode="tail"
+                >
+                  {authLabel}
+                </Text>
+              </Pressable>
             </View>
-          )}
-        </View>
+          </View>
+
+          <View style={styles.searchRow}>
+            <View style={styles.searchIconCircle}>
+              <Text style={styles.searchIconText}>⌕</Text>
+            </View>
+            <Text
+              style={[
+                styles.placeholderText,
+                hasSelection && styles.selectedSummaryText,
+              ]}
+              numberOfLines={1}
+            >
+              {summaryText}
+            </Text>
+            {hasSelection ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Clear selected trip"
+                testID="clear-trip-button"
+                onPress={(e) => {
+                  e.stopPropagation();
+                  onClearTrip();
+                }}
+                style={({ pressed }) => [
+                  styles.clearTripPill,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <Text style={styles.clearTripText}>Clear</Text>
+              </Pressable>
+            ) : (
+              <View style={styles.entryBadge}>
+                <Text style={styles.entryBadgeText}>Plan</Text>
+              </View>
+            )}
+          </View>
+        </GlassPanel>
       </Pressable>
     </View>
   );
@@ -126,27 +133,28 @@ const styles = StyleSheet.create({
   container: {
     position: "absolute",
     top: topInset,
-    left: Spacing.lg,
-    right: Spacing.lg,
+    left: Spacing.md,
+    right: Spacing.md,
     zIndex: 20,
   },
-  card: {
-    backgroundColor: Colors.surface,
-    borderRadius: Radius.xl,
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.md,
-    borderWidth: 1,
-    borderColor: Colors.border,
+  cardShadow: {
+    borderRadius: 32,
     ...Shadows.card,
   },
-  cardPressed: {
-    opacity: 0.96,
+  pressed: {
+    opacity: 0.92,
+  },
+  card: {
+    paddingHorizontal: Spacing.lg,
+    paddingTop: Spacing.md,
+    paddingBottom: Spacing.md,
   },
   topRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     marginBottom: Spacing.sm,
+    gap: Spacing.sm,
   },
   topRightRow: {
     flexDirection: "row",
@@ -157,25 +165,22 @@ const styles = StyleSheet.create({
   brandRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
-  },
-  brandDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: Colors.primary,
+    gap: Spacing.sm,
   },
   brandText: {
     fontSize: 11,
     fontWeight: "800",
     letterSpacing: 1.2,
-    color: Colors.primary,
+    color: Colors.accent,
   },
   cityChip: {
     backgroundColor: Colors.surfaceSubtle,
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 3,
+    paddingHorizontal: Spacing.md,
+    minHeight: 44,
+    justifyContent: "center",
     borderRadius: Radius.pill,
+    borderWidth: 1,
+    borderColor: Colors.glassBorder,
   },
   cityChipText: {
     ...Typography.caption,
@@ -184,9 +189,10 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
   authPill: {
-    backgroundColor: Colors.primaryTint,
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 3,
+    backgroundColor: Colors.primarySoft,
+    paddingHorizontal: Spacing.md,
+    minHeight: 44,
+    justifyContent: "center",
     borderRadius: Radius.pill,
     borderWidth: 1,
     borderColor: Colors.primarySoft,
@@ -194,38 +200,40 @@ const styles = StyleSheet.create({
   },
   authPillText: {
     ...Typography.caption,
-    color: Colors.primaryDark,
-    fontSize: 11,
+    color: Colors.accent,
+    fontSize: 12,
     fontWeight: "700",
   },
   searchRow: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: Colors.background,
-    borderRadius: Radius.lg,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 10,
+    backgroundColor: Colors.surfaceSubtle,
+    borderRadius: Radius.pill,
+    paddingLeft: Spacing.sm,
+    paddingRight: Spacing.sm,
+    paddingVertical: 6,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: Colors.glassBorder,
     gap: Spacing.sm,
+    minHeight: 56,
   },
   searchIconCircle: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     backgroundColor: Colors.primarySoft,
     alignItems: "center",
     justifyContent: "center",
   },
   searchIconText: {
-    color: Colors.primaryDark,
-    fontSize: 15,
+    color: Colors.accent,
+    fontSize: 17,
     fontWeight: "700",
-    lineHeight: 18,
+    lineHeight: 20,
   },
   placeholderText: {
     flex: 1,
-    ...Typography.subtitle,
+    fontSize: 16,
     color: Colors.secondaryText,
     fontWeight: "500",
   },
@@ -234,30 +242,30 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
   entryBadge: {
-    backgroundColor: Colors.primaryTint,
-    paddingHorizontal: 9,
-    paddingVertical: 3,
+    backgroundColor: Colors.accent,
+    paddingHorizontal: 14,
+    minHeight: 44,
+    justifyContent: "center",
     borderRadius: Radius.pill,
-    borderWidth: 1,
-    borderColor: Colors.primarySoft,
   },
   entryBadgeText: {
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: "800",
-    color: Colors.primaryDark,
+    color: Colors.onAccent,
     textTransform: "uppercase",
     letterSpacing: 0.4,
   },
   clearTripPill: {
-    backgroundColor: Colors.surface,
-    paddingHorizontal: 9,
-    paddingVertical: 3,
+    backgroundColor: Colors.surfaceSubtle,
+    paddingHorizontal: 14,
+    minHeight: 44,
+    justifyContent: "center",
     borderRadius: Radius.pill,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: Colors.glassBorder,
   },
   clearTripText: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: "700",
     color: Colors.secondaryText,
   },

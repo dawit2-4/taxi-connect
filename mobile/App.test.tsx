@@ -2,7 +2,7 @@ import React from "react";
 import { AppState, type AppStateStatus, Platform } from "react-native";
 import { act, fireEvent, render } from "@testing-library/react-native";
 import * as Location from "expo-location";
-import App from "./App";
+import App, { getTopmostSheet } from "./App";
 import * as routePlanningModule from "./hooks/useRoutePlanning";
 import {
   fetchAllTerminals,
@@ -200,9 +200,8 @@ describe("Nearby Taxi Terminal Discovery & Automatic Location Activation", () =>
   });
 
   it("Scenario 4: permission already granted and GPS already enabled skips redundant permission prompt", async () => {
-    const { getByText, getByTestId, queryByTestId, unmount } = await render(
-      <App />,
-    );
+    const { getByText, getByTestId, queryByTestId, queryByText, unmount } =
+      await render(<App />);
     await flushAsync();
     await settleDebounce();
 
@@ -218,7 +217,11 @@ describe("Nearby Taxi Terminal Discovery & Automatic Location Activation", () =>
 
     await fireEvent.press(getByTestId("terminal-term-2"));
     await flushAsync();
-    expect(getByText("9.0400, 38.7500")).toBeTruthy();
+    // Stage 2 redesign: detail card shows the selected terminal without
+    // raw coordinates.
+    expect(getByTestId("terminal-detail-card")).toBeTruthy();
+    expect(getByText("Selected terminal")).toBeTruthy();
+    expect(queryByText("9.0400, 38.7500")).toBeNull();
 
     await fireEvent.press(getByText("×"));
     await flushAsync();
@@ -628,5 +631,62 @@ describe("Nearby Taxi Terminal Discovery & Automatic Location Activation", () =>
     expect(getByText("Nearby terminals")).toBeTruthy();
 
     await unmount();
+  });
+});
+
+
+describe("getTopmostSheet (Android hardware back order)", () => {
+  const none = {
+    walkthroughOpen: false,
+    queueReportOpen: false,
+    authOpen: false,
+    searchOpen: false,
+    terminalSelected: false,
+  };
+
+  it("returns null when nothing is open (OS default applies)", () => {
+    expect(getTopmostSheet(none)).toBeNull();
+  });
+
+  it("closes the walkthrough before everything else", () => {
+    expect(
+      getTopmostSheet({
+        walkthroughOpen: true,
+        queueReportOpen: true,
+        authOpen: true,
+        searchOpen: true,
+        terminalSelected: true,
+      }),
+    ).toBe("walkthrough");
+  });
+
+  it("closes the queue report sheet first", () => {
+    expect(
+      getTopmostSheet({
+        walkthroughOpen: false,
+        queueReportOpen: true,
+        authOpen: true,
+        searchOpen: true,
+        terminalSelected: true,
+      }),
+    ).toBe("queueReport");
+  });
+
+  it("closes auth before search and terminal", () => {
+    expect(
+      getTopmostSheet({ ...none, authOpen: true, searchOpen: true, terminalSelected: true }),
+    ).toBe("auth");
+  });
+
+  it("closes search before terminal detail", () => {
+    expect(
+      getTopmostSheet({ ...none, searchOpen: true, terminalSelected: true }),
+    ).toBe("search");
+  });
+
+  it("closes terminal detail last", () => {
+    expect(getTopmostSheet({ ...none, terminalSelected: true })).toBe(
+      "terminal",
+    );
   });
 });

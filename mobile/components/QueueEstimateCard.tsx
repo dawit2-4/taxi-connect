@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -41,11 +41,14 @@ function sampleSizeText(estimate: QueueEstimate): string {
 }
 
 /**
- * Queue estimate for the selected route's first leg. Rendering is driven
- * strictly by the server's status / distinct_reporters / confidence_score —
- * never by current_wait_time alone — so anonymous-only or early data can
- * never look verified. Only "supported" estimates feed route ranking
- * (backend side); this card just labels what the server returned.
+ * Queue estimate for the selected route's first leg, as a compact strip
+ * that expands to full details. Rendering is driven strictly by the
+ * server's status / distinct_reporters / confidence_score — never by
+ * current_wait_time alone — so anonymous-only or early data can never look
+ * verified. The honest status label and the Report queue action are always
+ * visible in the strip; only the stat trio, confidence bar and meta line
+ * sit behind the details toggle. Only "supported" estimates feed route
+ * ranking (backend side); this card just labels what the server returned.
  */
 export function QueueEstimateCard({
   corridor,
@@ -56,6 +59,8 @@ export function QueueEstimateCard({
   onReportQueue,
   live = false,
 }: QueueEstimateCardProps) {
+  const [expanded, setExpanded] = useState(false);
+
   return (
     <View style={styles.card} testID="queue-estimate-card">
       <View style={styles.headerRow}>
@@ -104,7 +109,27 @@ export function QueueEstimateCard({
           </Pressable>
         </View>
       ) : estimate ? (
-        <EstimateBody estimate={estimate} />
+        <>
+          <EstimateStrip estimate={estimate} />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded }}
+            accessibilityLabel={
+              expanded ? "Hide queue details" : "Show queue details"
+            }
+            testID="queue-details-toggle"
+            onPress={() => setExpanded((value) => !value)}
+            style={({ pressed }) => [
+              styles.detailsToggle,
+              pressed && styles.pressedOpacity,
+            ]}
+          >
+            <Text style={styles.detailsToggleText}>
+              {expanded ? "Hide details ⌃" : "Details ⌄"}
+            </Text>
+          </Pressable>
+          {expanded && <EstimateDetails estimate={estimate} />}
+        </>
       ) : (
         <Text style={styles.bodyText}>Queue estimate unavailable.</Text>
       )}
@@ -112,18 +137,16 @@ export function QueueEstimateCard({
   );
 }
 
-function EstimateBody({ estimate }: { estimate: QueueEstimate }) {
-  const confidencePercent = Math.round(estimate.confidence_score * 100);
-  const crowdText = estimate.dominant_crowd_level
+function crowdText(estimate: QueueEstimate): string | null {
+  return estimate.dominant_crowd_level
     ? `Crowd: ${CROWD_LABELS[estimate.dominant_crowd_level]}`
     : null;
-  const averageQueueText =
-    estimate.average_queue_length !== undefined
-      ? `Avg queue ~${estimate.average_queue_length} people`
-      : null;
-  const metaParts = [crowdText, averageQueueText, sampleSizeText(estimate)]
-    .filter(Boolean)
-    .join(" · ");
+}
+
+/** Always-visible strip: honest status label, big light wait, crowd. */
+function EstimateStrip({ estimate }: { estimate: QueueEstimate }) {
+  const confidencePercent = Math.round(estimate.confidence_score * 100);
+  const crowd = crowdText(estimate);
 
   switch (estimate.status) {
     case "supported":
@@ -132,10 +155,12 @@ function EstimateBody({ estimate }: { estimate: QueueEstimate }) {
           <Text style={styles.statusText} testID="queue-estimate-status">
             {`Verified by ${estimate.distinct_reporters} riders · confidence ${confidencePercent}%`}
           </Text>
-          <Text style={styles.waitText}>
-            {`~${estimate.current_wait_time} min wait`}
-          </Text>
-          <Text style={styles.metaText}>{metaParts}</Text>
+          <View style={styles.waitRow}>
+            <Text style={styles.waitText}>
+              {`~${estimate.current_wait_time} min wait`}
+            </Text>
+            {crowd && <Text style={styles.crowdText}>{crowd}</Text>}
+          </View>
         </View>
       );
     case "low_confidence":
@@ -144,12 +169,12 @@ function EstimateBody({ estimate }: { estimate: QueueEstimate }) {
           <Text style={styles.statusText} testID="queue-estimate-status">
             Early reports — not verified yet
           </Text>
-          <Text style={styles.waitText}>
-            {`~${estimate.current_wait_time} min wait`} (approximate)
-          </Text>
-          <Text style={styles.metaText}>
-            {`Confidence ${confidencePercent}% · ${metaParts}`}
-          </Text>
+          <View style={styles.waitRow}>
+            <Text style={styles.waitText}>
+              {`~${estimate.current_wait_time} min wait`} (approximate)
+            </Text>
+            {crowd && <Text style={styles.crowdText}>{crowd}</Text>}
+          </View>
         </View>
       );
     case "insufficient":
@@ -159,11 +184,13 @@ function EstimateBody({ estimate }: { estimate: QueueEstimate }) {
             Too few verified reports — not used for ranking
           </Text>
           {estimate.wait_report_count > 0 && (
-            <Text style={styles.waitText}>
-              {`Unconfirmed hint: ~${estimate.current_wait_time} min wait`}
-            </Text>
+            <View style={styles.waitRow}>
+              <Text style={styles.waitText}>
+                {`Unconfirmed hint: ~${estimate.current_wait_time} min wait`}
+              </Text>
+              {crowd && <Text style={styles.crowdText}>{crowd}</Text>}
+            </View>
           )}
-          <Text style={styles.metaText}>{metaParts}</Text>
         </View>
       );
     case "no_data":
@@ -173,19 +200,81 @@ function EstimateBody({ estimate }: { estimate: QueueEstimate }) {
           <Text style={styles.statusText} testID="queue-estimate-status">
             No recent reports — be the first to report
           </Text>
-          <Text style={styles.metaText}>{sampleSizeText(estimate)}</Text>
         </View>
       );
   }
 }
 
+/**
+ * Expanded details: stat trio, confidence bar and the meta line. Values are
+ * exactly what the server returned — an absent average queue length shows
+ * "—", never an invented number.
+ */
+function EstimateDetails({ estimate }: { estimate: QueueEstimate }) {
+  const confidencePercent = Math.round(estimate.confidence_score * 100);
+  const averageQueueText =
+    estimate.average_queue_length !== undefined
+      ? `Avg queue ~${estimate.average_queue_length} people`
+      : null;
+  const metaParts = [
+    estimate.status === "low_confidence"
+      ? `Confidence ${confidencePercent}%`
+      : null,
+    crowdText(estimate),
+    averageQueueText,
+    sampleSizeText(estimate),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  const stats: { value: string; label: string }[] = [
+    {
+      value:
+        estimate.average_queue_length !== undefined
+          ? `~${estimate.average_queue_length}`
+          : "—",
+      label: "people in queue",
+    },
+    { value: `${estimate.reported_count}`, label: "reports" },
+    { value: `${confidencePercent}%`, label: "confidence" },
+  ];
+
+  return (
+    <View style={styles.details} testID="queue-estimate-details">
+      <View style={styles.statRow}>
+        {stats.map((stat) => (
+          <View key={stat.label} style={styles.statCard}>
+            <Text style={styles.statValue}>{stat.value}</Text>
+            <Text style={styles.statLabel}>{stat.label}</Text>
+          </View>
+        ))}
+      </View>
+      <View
+        style={styles.confidenceTrack}
+        accessibilityRole="progressbar"
+        accessibilityLabel={`Queue confidence ${confidencePercent}%`}
+        accessibilityValue={{ min: 0, max: 100, now: confidencePercent }}
+        testID="queue-confidence-bar"
+      >
+        <View
+          style={[
+            styles.confidenceFill,
+            { width: `${Math.min(100, Math.max(0, confidencePercent))}%` },
+          ]}
+        />
+      </View>
+      <Text style={styles.metaText}>{metaParts}</Text>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: Colors.surface,
-    borderRadius: Radius.lg,
+    backgroundColor: Colors.primaryTint,
+    borderRadius: Radius.xl,
     borderWidth: 1,
-    borderColor: Colors.border,
-    padding: Spacing.md,
+    borderColor: Colors.primarySoft,
+    padding: Spacing.lg,
     gap: Spacing.sm,
   },
   headerRow: {
@@ -211,14 +300,16 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
   reportButton: {
-    backgroundColor: Colors.primary,
+    backgroundColor: Colors.accent,
     borderRadius: Radius.pill,
     paddingHorizontal: Spacing.md,
-    paddingVertical: 8,
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "center",
   },
   reportButtonText: {
     ...Typography.caption,
-    color: Colors.onPrimary,
+    color: Colors.onAccent,
     fontWeight: "700",
     fontSize: 13,
   },
@@ -229,19 +320,81 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: Spacing.sm,
+    minHeight: 44,
   },
   body: {
     gap: 4,
   },
   statusText: {
     ...Typography.body,
-    color: Colors.primaryDark,
+    color: Colors.accent,
     fontWeight: "700",
   },
+  waitRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "baseline",
+    gap: Spacing.sm,
+  },
   waitText: {
-    fontSize: 18,
-    fontWeight: "800",
+    ...Typography.mediumNumber,
     color: Colors.primaryText,
+  },
+  crowdText: {
+    ...Typography.body,
+    color: Colors.secondaryText,
+    fontWeight: "600",
+  },
+  detailsToggle: {
+    alignSelf: "flex-start",
+    minHeight: 44,
+    justifyContent: "center",
+    paddingHorizontal: Spacing.sm,
+    marginLeft: -Spacing.sm,
+  },
+  detailsToggleText: {
+    ...Typography.caption,
+    color: Colors.accent,
+    fontWeight: "700",
+    fontSize: 13,
+  },
+  details: {
+    gap: Spacing.md,
+  },
+  statRow: {
+    flexDirection: "row",
+    gap: Spacing.sm,
+  },
+  statCard: {
+    flex: 1,
+    backgroundColor: Colors.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: Colors.glassBorder,
+    borderRadius: Radius.lg,
+    paddingVertical: Spacing.md,
+    paddingHorizontal: Spacing.sm,
+    alignItems: "center",
+    gap: 2,
+  },
+  statValue: {
+    ...Typography.mediumNumber,
+    color: Colors.primaryText,
+  },
+  statLabel: {
+    ...Typography.caption,
+    color: Colors.secondaryText,
+    textAlign: "center",
+  },
+  confidenceTrack: {
+    height: 6,
+    borderRadius: Radius.pill,
+    backgroundColor: Colors.surfaceSubtle,
+    overflow: "hidden",
+  },
+  confidenceFill: {
+    height: "100%",
+    borderRadius: Radius.pill,
+    backgroundColor: Colors.accent,
   },
   metaText: {
     ...Typography.caption,
@@ -254,11 +407,13 @@ const styles = StyleSheet.create({
   },
   retryButton: {
     backgroundColor: Colors.surfaceSubtle,
-    borderRadius: Radius.md,
+    borderRadius: Radius.pill,
     borderWidth: 1,
     borderColor: Colors.border,
     paddingHorizontal: Spacing.md,
-    paddingVertical: 8,
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "center",
   },
   retryButtonText: {
     ...Typography.caption,

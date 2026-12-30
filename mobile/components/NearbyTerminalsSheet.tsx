@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
+  AccessibilityInfo,
   ActivityIndicator,
   Animated,
   FlatList,
@@ -26,6 +27,8 @@ import { QueueEstimate } from "../services/queueService";
 import { Colors, Radius, Shadows, Spacing, Typography } from "../theme";
 import { QueueCorridor } from "./QueueEstimateCard";
 import { formatDistance } from "../utils/geo";
+import { GlassPanel } from "./GlassPanel";
+import { MinibusIcon } from "./MinibusIcon";
 import { RouteResultsPanel } from "./RouteResultsPanel";
 import { TerminalDetailCard } from "./TerminalDetailCard";
 
@@ -127,6 +130,28 @@ export function NearbyTerminalsSheet({
   const dragStartHeightRef = useRef(collapsedHeight);
   const boundsRef = useRef({ collapsedHeight, expandedHeight });
   const listRef = useRef<FlatList<NearbyTerminal>>(null);
+  const reduceMotionRef = useRef(false);
+
+  // Respect the system reduce-motion setting: snap instantly instead of
+  // springing. Dragging itself stays 1:1 with the finger either way.
+  useEffect(() => {
+    let mounted = true;
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then((enabled) => {
+        if (mounted) reduceMotionRef.current = enabled;
+      })
+      .catch(() => {});
+    const subscription = AccessibilityInfo.addEventListener(
+      "reduceMotionChanged",
+      (enabled) => {
+        reduceMotionRef.current = enabled;
+      },
+    );
+    return () => {
+      mounted = false;
+      subscription.remove();
+    };
+  }, []);
 
   useEffect(() => {
     boundsRef.current = { collapsedHeight, expandedHeight };
@@ -143,6 +168,10 @@ export function NearbyTerminalsSheet({
 
   const snapTo = useCallback(
     (target: number) => {
+      if (reduceMotionRef.current) {
+        sheetHeight.setValue(target);
+        return;
+      }
       Animated.spring(sheetHeight, {
         toValue: target,
         useNativeDriver: false,
@@ -510,39 +539,17 @@ export function NearbyTerminalsSheet({
                   isSelected && styles.rowIconSelected,
                 ]}
               >
-                <Text
-                  style={[
-                    styles.rowIconText,
-                    isSelected && styles.rowIconTextSelected,
-                  ]}
-                >
-                  T
-                </Text>
+                <MinibusIcon size={34} />
               </View>
               <View style={styles.rowTextWrap}>
                 <Text style={styles.rowTitle} numberOfLines={1}>
                   {item.name}
                 </Text>
-                <Text style={styles.rowSubtitle}>
-                  Taxi terminal · {item.latitude.toFixed(4)},{" "}
-                  {item.longitude.toFixed(4)}
-                </Text>
+                <Text style={styles.rowSubtitle}>Taxi terminal</Text>
               </View>
-              <View
-                style={[
-                  styles.distanceBadge,
-                  isSelected && styles.distanceBadgeSelected,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.distanceText,
-                    isSelected && styles.distanceTextSelected,
-                  ]}
-                >
-                  {formatDistance(item.distanceMeters)}
-                </Text>
-              </View>
+              <Text style={styles.distanceText}>
+                {formatDistance(item.distanceMeters)}
+              </Text>
             </Pressable>
           );
         }}
@@ -552,6 +559,7 @@ export function NearbyTerminalsSheet({
 
   return (
     <Animated.View style={[styles.sheet, { height: sheetHeight }]}>
+      <GlassPanel borderRadius={Radius.sheet} style={styles.sheetGlass}>
       <View {...(panResponder?.panHandlers ?? {})} style={styles.dragArea}>
         <Pressable
           accessibilityRole="button"
@@ -680,6 +688,7 @@ export function NearbyTerminalsSheet({
           renderContent()
         )}
       </View>
+      </GlassPanel>
     </Animated.View>
   );
 }
@@ -687,32 +696,31 @@ export function NearbyTerminalsSheet({
 const styles = StyleSheet.create({
   sheet: {
     position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: Colors.surface,
-    borderTopLeftRadius: Radius.xl,
-    borderTopRightRadius: Radius.xl,
-    borderTopWidth: 1,
-    borderColor: Colors.border,
+    left: Spacing.md,
+    right: Spacing.md,
+    bottom: Spacing.md,
+    borderRadius: Radius.sheet,
     zIndex: 25,
     ...Shadows.sheet,
   },
+  sheetGlass: {
+    flex: 1,
+  },
   dragArea: {
-    paddingHorizontal: Spacing.lg,
+    paddingHorizontal: Spacing.xl,
     paddingBottom: Spacing.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
   },
   handleHitbox: {
     alignItems: "center",
-    paddingTop: Spacing.sm,
+    paddingTop: Spacing.md,
     paddingBottom: Spacing.sm,
+    minHeight: 44,
+    justifyContent: "center",
   },
   handle: {
-    width: 40,
-    height: 4,
-    borderRadius: 2,
+    width: 48,
+    height: 5,
+    borderRadius: Radius.pill,
     backgroundColor: Colors.handle,
   },
   headerRow: {
@@ -725,7 +733,8 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   heading: {
-    ...Typography.h2,
+    fontSize: 19,
+    fontWeight: "600",
     color: Colors.primaryText,
   },
   countRow: {
@@ -740,27 +749,28 @@ const styles = StyleSheet.create({
   },
   radiusGroup: {
     flexDirection: "row",
-    backgroundColor: Colors.background,
-    borderRadius: Radius.md,
-    padding: 3,
-    borderWidth: 1,
-    borderColor: Colors.border,
+    gap: 6,
   },
   radiusPill: {
-    paddingHorizontal: 8,
-    paddingVertical: 5,
-    borderRadius: Radius.sm,
+    paddingHorizontal: 14,
+    minHeight: 44,
+    justifyContent: "center",
+    borderRadius: Radius.pill,
+    backgroundColor: Colors.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: Colors.glassBorder,
   },
   radiusPillActive: {
-    backgroundColor: Colors.primary,
+    backgroundColor: Colors.accent,
+    borderColor: Colors.accent,
   },
   radiusText: {
-    fontSize: 11,
+    fontSize: 13,
     fontWeight: "700",
     color: Colors.secondaryText,
   },
   radiusTextActive: {
-    color: Colors.onPrimary,
+    color: Colors.onAccent,
   },
   body: {
     flex: 1,
@@ -773,45 +783,43 @@ const styles = StyleSheet.create({
   terminalRow: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: Colors.surface,
-    borderRadius: Radius.lg,
+    backgroundColor: Colors.surfaceSubtle,
+    borderRadius: 28,
     borderWidth: 1,
-    borderColor: Colors.border,
-    padding: Spacing.md,
-    marginBottom: Spacing.sm,
+    borderColor: Colors.glassBorder,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.md,
+    minHeight: 72,
+    marginBottom: 10,
     gap: Spacing.md,
   },
   terminalRowSelected: {
-    borderColor: Colors.primary,
+    borderColor: Colors.accent,
     backgroundColor: Colors.primaryTint,
   },
   terminalRowPressed: {
     opacity: 0.9,
   },
   rowIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 52,
+    height: 52,
+    borderRadius: 26,
     backgroundColor: Colors.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: Colors.glassBorder,
     alignItems: "center",
     justifyContent: "center",
   },
   rowIconSelected: {
-    backgroundColor: Colors.primary,
-  },
-  rowIconText: {
-    fontSize: 16,
-    fontWeight: "800",
-    color: Colors.primary,
-  },
-  rowIconTextSelected: {
-    color: Colors.onPrimary,
+    backgroundColor: Colors.primarySoft,
+    borderColor: Colors.accent,
   },
   rowTextWrap: {
     flex: 1,
   },
   rowTitle: {
-    ...Typography.subtitle,
+    fontSize: 16,
+    fontWeight: "600",
     color: Colors.primaryText,
   },
   rowSubtitle: {
@@ -819,36 +827,22 @@ const styles = StyleSheet.create({
     color: Colors.secondaryText,
     marginTop: 2,
   },
-  distanceBadge: {
-    backgroundColor: Colors.background,
-    borderRadius: Radius.pill,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  distanceBadgeSelected: {
-    backgroundColor: Colors.primarySoft,
-    borderColor: Colors.primary,
-  },
   distanceText: {
-    fontSize: 12,
+    fontSize: 15,
     fontWeight: "700",
-    color: Colors.primaryText,
-  },
-  distanceTextSelected: {
-    color: Colors.primaryDark,
+    color: Colors.accent,
   },
   stateBox: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: Spacing.lg,
+    paddingHorizontal: Spacing.xl,
     paddingVertical: Spacing.xl,
     gap: Spacing.sm,
   },
   stateTitle: {
-    ...Typography.subtitle,
+    fontSize: 16,
+    fontWeight: "600",
     color: Colors.primaryText,
     textAlign: "center",
   },
@@ -860,44 +854,46 @@ const styles = StyleSheet.create({
   },
   stateActions: {
     flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "center",
     gap: Spacing.sm,
     marginTop: Spacing.sm,
   },
   primaryAction: {
-    backgroundColor: Colors.primary,
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: 10,
-    borderRadius: Radius.md,
+    backgroundColor: Colors.accent,
+    paddingHorizontal: Spacing.xl,
+    minHeight: 48,
+    justifyContent: "center",
+    borderRadius: Radius.pill,
   },
   primaryActionText: {
-    ...Typography.caption,
-    color: Colors.onPrimary,
+    color: Colors.onAccent,
     fontWeight: "700",
-    fontSize: 13,
+    fontSize: 14,
   },
   secondaryAction: {
     backgroundColor: Colors.surfaceSubtle,
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: 10,
-    borderRadius: Radius.md,
+    paddingHorizontal: Spacing.xl,
+    minHeight: 48,
+    justifyContent: "center",
+    borderRadius: Radius.pill,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: Colors.glassBorder,
   },
   secondaryActionText: {
-    ...Typography.caption,
     color: Colors.primaryText,
     fontWeight: "700",
-    fontSize: 13,
+    fontSize: 14,
   },
   inlineWarning: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     backgroundColor: Colors.errorSoft,
-    borderRadius: Radius.md,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
-    marginBottom: Spacing.sm,
+    borderRadius: 24,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.md,
+    marginBottom: 10,
     gap: Spacing.sm,
   },
   inlineWarningText: {
@@ -909,14 +905,15 @@ const styles = StyleSheet.create({
     ...Typography.caption,
     color: Colors.error,
     fontWeight: "800",
+    paddingVertical: 10,
   },
   tripCard: {
     marginTop: Spacing.md,
     backgroundColor: Colors.primaryTint,
-    borderRadius: Radius.lg,
+    borderRadius: 28,
     borderWidth: 1,
-    borderColor: Colors.primary,
-    padding: Spacing.md,
+    borderColor: Colors.accent,
+    padding: Spacing.lg,
     gap: 4,
   },
   tripCardHeader: {
@@ -927,39 +924,42 @@ const styles = StyleSheet.create({
   tripCardEyebrow: {
     fontSize: 10,
     fontWeight: "800",
-    color: Colors.primaryDark,
+    color: Colors.accent,
     letterSpacing: 0.8,
   },
   tripCardActions: {
     flexDirection: "row",
-    gap: Spacing.xs,
+    gap: Spacing.sm,
   },
   tripEditButton: {
-    backgroundColor: Colors.primary,
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 4,
-    borderRadius: Radius.sm,
+    backgroundColor: Colors.accent,
+    paddingHorizontal: Spacing.lg,
+    minHeight: 44,
+    justifyContent: "center",
+    borderRadius: Radius.pill,
   },
   tripEditText: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: "700",
-    color: Colors.onPrimary,
+    color: Colors.onAccent,
   },
   tripClearButton: {
-    backgroundColor: Colors.surface,
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 4,
-    borderRadius: Radius.sm,
+    backgroundColor: Colors.surfaceSubtle,
+    paddingHorizontal: Spacing.lg,
+    minHeight: 44,
+    justifyContent: "center",
+    borderRadius: Radius.pill,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: Colors.glassBorder,
   },
   tripClearText: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: "700",
     color: Colors.secondaryText,
   },
   tripRouteTitle: {
-    ...Typography.subtitle,
+    fontSize: 16,
+    fontWeight: "600",
     color: Colors.primaryText,
   },
   tripRouteMeta: {

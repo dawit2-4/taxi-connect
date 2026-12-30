@@ -1,39 +1,55 @@
+// Dark frosted-glass design tokens (Stage 1 redesign, 2026-12-30).
+// All component colors must come from here — no hard-coded hex/rgba in components.
 export const Colors = {
-  // Brand & accent colors (restrained deep teal + neutral off-white/charcoal)
-  primary: "#0F766E",
-  primaryDark: "#115E59",
-  primarySoft: "#CCFBF1",
-  primaryTint: "#F0FDFA",
+  // Brand & accent (lime accent on dark glass; no purple anywhere)
+  primary: "#C8F26A",
+  primaryDark: "#A8D94E",
+  primarySoft: "rgba(200, 242, 106, 0.16)",
+  primaryTint: "rgba(200, 242, 106, 0.08)",
+  accent: "#C8F26A",
+  onAccent: "#10160A",
 
   // Surfaces
-  background: "#F5F7F8",
-  surface: "#FFFFFF",
-  surfaceSubtle: "#F1F4F6",
+  background: "#0B0F0E",
+  surface: "rgba(14, 20, 18, 0.92)",
+  surfaceSubtle: "rgba(255, 255, 255, 0.07)",
+  glass: "rgba(14, 20, 18, 0.76)",
+  glassOpaque: "rgba(14, 20, 18, 0.94)",
+  glassBorder: "rgba(255, 255, 255, 0.14)",
 
   // Typography
-  primaryText: "#181C20",
-  secondaryText: "#5B6470",
-  mutedText: "#8A94A0",
-  onPrimary: "#FFFFFF",
+  primaryText: "#F4F7F5",
+  secondaryText: "#B9C4BE",
+  mutedText: "#8FA39A",
+  onPrimary: "#10160A",
 
   // Borders & dividers
-  border: "#E3E7EC",
-  handle: "#CBD2D9",
+  border: "rgba(255, 255, 255, 0.14)",
+  handle: "rgba(255, 255, 255, 0.3)",
 
   // Semantic states
-  error: "#B91C1C",
-  errorSoft: "#FEF2F2",
-  warning: "#B45309",
-  warningSoft: "#FFFBEB",
-  success: "#0F766E",
-  userLocation: "#0284C7",
-  userLocationHalo: "rgba(2, 132, 199, 0.20)",
+  error: "#FF8A7A",
+  errorSoft: "rgba(255, 138, 122, 0.14)",
+  warning: "#FFC46B",
+  warningSoft: "rgba(255, 196, 107, 0.14)",
+  success: "#C8F26A",
+  userLocation: "#4DA3FF",
+  userLocationHalo: "rgba(77, 163, 255, 0.22)",
 
-  // Map-specific status tokens
-  terminalNeutral: "#F0F0F0",
-  terminalGood: "#0F766E",
-  terminalWarning: "#D97706",
-  terminalBad: "#DC2626",
+  // Minibus identity (original small blue/white glyph)
+  minibusBlue: "#2F6FE0",
+  minibusWhite: "#FFFFFF",
+
+  // Redat (conductor) illustration — splash animation + walkthrough art
+  redatShirt: "#D64541",
+  redatSkin: "#96613F",
+  redatHair: "#1A120B",
+
+  // Map-specific status tokens (visible on the dark map)
+  terminalNeutral: "#F4F7F5",
+  terminalGood: "#C8F26A",
+  terminalWarning: "#FFC46B",
+  terminalBad: "#FF8A7A",
 };
 
 export const Spacing = {
@@ -46,34 +62,38 @@ export const Spacing = {
 };
 
 export const Radius = {
-  sm: 8,
-  md: 12,
-  lg: 16,
-  xl: 24,
+  sm: 10,
+  md: 18,
+  lg: 24,
+  xl: 30,
+  sheet: 36,
   pill: 999,
 };
 
 export const Shadows = {
   card: {
-    shadowColor: "#0F172A",
+    shadowColor: "#000000",
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.08,
+    shadowOpacity: 0.35,
     shadowRadius: 12,
     elevation: 4,
   },
   sheet: {
-    shadowColor: "#0F172A",
+    shadowColor: "#000000",
     shadowOffset: { width: 0, height: -4 },
-    shadowOpacity: 0.1,
+    shadowOpacity: 0.45,
     shadowRadius: 16,
     elevation: 10,
   },
 };
 
 export const Typography = {
-  h1: { fontSize: 22, fontWeight: "700" as const, letterSpacing: -0.3 },
-  h2: { fontSize: 18, fontWeight: "700" as const, letterSpacing: -0.2 },
+  h1: { fontSize: 22, fontWeight: "600" as const, letterSpacing: -0.3 },
+  h2: { fontSize: 18, fontWeight: "600" as const, letterSpacing: -0.2 },
   subtitle: { fontSize: 15, fontWeight: "600" as const },
   body: { fontSize: 14, fontWeight: "400" as const },
   caption: { fontSize: 12, fontWeight: "500" as const },
+  // Large light-weight numerals for wait/travel times in the redesign.
+  displayNumber: { fontSize: 40, fontWeight: "300" as const, letterSpacing: -0.5 },
+  mediumNumber: { fontSize: 28, fontWeight: "300" as const, letterSpacing: -0.4 },
 };

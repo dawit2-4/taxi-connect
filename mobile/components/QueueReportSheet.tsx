@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Keyboard,
+  KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
@@ -26,6 +27,7 @@ import {
   submitQueueReport,
 } from "../services/queueService";
 import { Colors, Radius, Shadows, Spacing, Typography } from "../theme";
+import { GlassPanel } from "./GlassPanel";
 import { QueueCorridor } from "./QueueEstimateCard";
 
 interface QueueReportSheetProps {
@@ -217,6 +219,11 @@ export function QueueReportSheet({
 
   return (
     <View style={styles.overlay} testID="queue-report-sheet">
+      <KeyboardAvoidingView
+        style={styles.keyboardAvoider}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+      >
+        <GlassPanel borderRadius={Radius.sheet} style={styles.sheet}>
       <View style={styles.header}>
         <Pressable
           accessibilityRole="button"
@@ -246,6 +253,9 @@ export function QueueReportSheet({
 
           {submitted ? (
             <View style={styles.successBox} testID="queue-report-success">
+              <View style={styles.successCheck}>
+                <Text style={styles.successCheckText}>✓</Text>
+              </View>
               <Text style={styles.successTitle}>
                 Thanks — your report helps other riders
               </Text>
@@ -274,6 +284,7 @@ export function QueueReportSheet({
                     <Pressable
                       key={level}
                       accessibilityRole="button"
+                      accessibilityLabel={`Crowd level ${CROWD_LABELS[level]}`}
                       accessibilityState={{ selected }}
                       testID={`queue-crowd-${level}`}
                       onPress={() => {
@@ -292,7 +303,7 @@ export function QueueReportSheet({
                           selected && styles.crowdChipTextSelected,
                         ]}
                       >
-                        {CROWD_LABELS[level]}
+                        {selected ? `✓ ${CROWD_LABELS[level]}` : CROWD_LABELS[level]}
                       </Text>
                     </Pressable>
                   );
@@ -404,6 +415,8 @@ export function QueueReportSheet({
           )}
         </View>
       </ScrollView>
+        </GlassPanel>
+      </KeyboardAvoidingView>
     </View>
   );
 }
@@ -492,10 +505,19 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: Colors.background,
     paddingTop: topInset,
+    paddingHorizontal: Spacing.md,
+    paddingBottom: Spacing.md,
     zIndex: 50,
     elevation: 50,
+  },
+  keyboardAvoider: {
+    flex: 1,
+  },
+  sheet: {
+    flex: 1,
+    paddingTop: Spacing.lg,
+    ...Shadows.sheet,
   },
   header: {
     flexDirection: "row",
@@ -505,10 +527,10 @@ const styles = StyleSheet.create({
     paddingBottom: Spacing.md,
   },
   backButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: Colors.surface,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: Colors.surfaceSubtle,
     borderWidth: 1,
     borderColor: Colors.border,
     alignItems: "center",
@@ -524,31 +546,26 @@ const styles = StyleSheet.create({
     color: Colors.primaryText,
   },
   headerSpacer: {
-    width: 40,
+    width: 44,
   },
   scrollContent: {
+    paddingHorizontal: Spacing.lg,
     paddingBottom: Spacing.xl,
   },
   formCard: {
-    marginHorizontal: Spacing.lg,
-    backgroundColor: Colors.surface,
-    borderRadius: Radius.xl,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    padding: Spacing.lg,
     gap: Spacing.sm,
-    ...Shadows.card,
   },
   corridorText: {
-    ...Typography.subtitle,
+    fontSize: 17,
+    fontWeight: "600",
     color: Colors.primaryText,
   },
   fieldLabel: {
-    fontSize: 10,
-    fontWeight: "800",
+    fontSize: 11,
+    fontWeight: "700",
     color: Colors.mutedText,
-    letterSpacing: 0.6,
-    marginTop: Spacing.sm,
+    letterSpacing: 1,
+    marginTop: Spacing.md,
   },
   crowdRow: {
     flexDirection: "row",
@@ -560,21 +577,23 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Colors.border,
     backgroundColor: Colors.surfaceSubtle,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 8,
+    paddingHorizontal: Spacing.lg,
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "center",
   },
   crowdChipSelected: {
-    backgroundColor: Colors.primary,
-    borderColor: Colors.primary,
+    backgroundColor: Colors.accent,
+    borderColor: Colors.accent,
   },
   crowdChipText: {
-    ...Typography.caption,
     color: Colors.primaryText,
-    fontWeight: "700",
-    fontSize: 13,
+    fontWeight: "600",
+    fontSize: 14,
   },
   crowdChipTextSelected: {
-    color: Colors.onPrimary,
+    color: Colors.onAccent,
+    fontWeight: "700",
   },
   stepperBlock: {
     gap: 4,
@@ -586,9 +605,9 @@ const styles = StyleSheet.create({
     gap: Spacing.sm,
   },
   stepperButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     borderWidth: 1,
     borderColor: Colors.border,
     backgroundColor: Colors.surfaceSubtle,
@@ -596,29 +615,30 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   stepperButtonText: {
-    fontSize: 20,
-    fontWeight: "700",
+    fontSize: 22,
+    fontWeight: "600",
     color: Colors.primaryText,
   },
   stepperValue: {
-    ...Typography.subtitle,
+    fontSize: 30,
+    fontWeight: "300",
+    letterSpacing: -0.4,
     color: Colors.primaryText,
-    minWidth: 110,
+    minWidth: 130,
     textAlign: "center",
   },
   input: {
     ...Typography.body,
     color: Colors.primaryText,
-    fontWeight: "600",
-    backgroundColor: Colors.background,
+    backgroundColor: Colors.surfaceSubtle,
     borderWidth: 1,
     borderColor: Colors.border,
-    borderRadius: Radius.md,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 10,
+    borderRadius: Radius.xl,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: 14,
   },
   notesInput: {
-    minHeight: 72,
+    minHeight: 76,
     textAlignVertical: "top",
   },
   counterText: {
@@ -637,16 +657,18 @@ const styles = StyleSheet.create({
   },
   hintText: {
     ...Typography.caption,
-    color: Colors.mutedText,
+    color: Colors.secondaryText,
   },
   retryButton: {
     alignSelf: "flex-start",
     backgroundColor: Colors.surfaceSubtle,
-    borderRadius: Radius.md,
+    borderRadius: Radius.pill,
     borderWidth: 1,
     borderColor: Colors.border,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 8,
+    paddingHorizontal: Spacing.lg,
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "center",
   },
   retryButtonText: {
     ...Typography.caption,
@@ -654,30 +676,48 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
   submitButton: {
-    backgroundColor: Colors.primary,
-    borderRadius: Radius.lg,
-    paddingVertical: 14,
+    backgroundColor: Colors.accent,
+    borderRadius: Radius.pill,
+    minHeight: 54,
+    paddingVertical: 15,
     alignItems: "center",
     justifyContent: "center",
-    marginTop: Spacing.sm,
+    marginTop: Spacing.md,
   },
   submitButtonDisabled: {
-    opacity: 0.7,
+    opacity: 0.55,
   },
   submitButtonText: {
     ...Typography.subtitle,
-    color: Colors.onPrimary,
+    color: Colors.onAccent,
     fontWeight: "700",
   },
   successBox: {
     gap: Spacing.sm,
-    paddingVertical: Spacing.md,
+    paddingVertical: Spacing.lg,
+    alignItems: "center",
+  },
+  successCheck: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: Colors.accent,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: Spacing.xs,
+  },
+  successCheckText: {
+    fontSize: 28,
+    fontWeight: "700",
+    color: Colors.onAccent,
   },
   successTitle: {
     ...Typography.subtitle,
-    color: Colors.primaryDark,
+    color: Colors.primaryText,
+    textAlign: "center",
   },
   pressedOpacity: {
-    opacity: 0.88,
+    opacity: 0.85,
+    transform: [{ scale: 0.98 }],
   },
 });
