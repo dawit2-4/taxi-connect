@@ -231,11 +231,15 @@ export function useRoutePlanning(): UseRoutePlanningResult {
       } catch (err) {
         if (isStale() || isAbortError(err)) return;
 
+        // Raw error text (exception names, URLs, server bodies) must never
+        // reach the UI. Typed errors map to fixed friendly strings;
+        // TerminalResolutionError messages are already user-facing
+        // (place names + guidance), so those pass through.
         if (err instanceof NoRouteFoundError) {
           setAlternatives([]);
           setSelectedRouteId(null);
           setStatus("no_routes");
-          setError(err.message);
+          setError("No route found between these terminals.");
           return;
         }
 
@@ -244,7 +248,9 @@ export function useRoutePlanning(): UseRoutePlanningResult {
           setSelectedRouteId(null);
           setStatus("error");
           setErrorCode("INVALID_RESPONSE");
-          setError(err.message);
+          setError(
+            "Could not calculate routes. Please try again in a moment.",
+          );
           return;
         }
 
@@ -261,10 +267,13 @@ export function useRoutePlanning(): UseRoutePlanningResult {
 
         setStatus("error");
         setErrorCode("REQUEST_FAILED");
+        // fetch() rejects with a TypeError on network failure (backend
+        // down, no connection); anything else here is an HTTP/server
+        // failure. Both get friendly text, never err.message.
         setError(
-          err instanceof Error
-            ? err.message
-            : "Could not calculate routes. Check your connection and try again.",
+          err instanceof TypeError
+            ? "Could not calculate routes. Check your connection and try again."
+            : "Could not calculate routes. Please try again in a moment.",
         );
       } finally {
         if (requestSeqRef.current === seq) {
