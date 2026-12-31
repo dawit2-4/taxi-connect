@@ -18,7 +18,7 @@ import {
   Terminal,
 } from "../services/terminalService";
 import { QueueEstimate } from "../services/queueService";
-import { Colors, Radius, Spacing, Typography } from "../theme";
+import { Colors, Radius, Spacing, Typography, Pressed } from "../theme";
 import { QueueCorridor, QueueEstimateCard } from "./QueueEstimateCard";
 import { formatDistance } from "../utils/geo";
 import { extractRouteTimeline } from "../utils/routeVisualization";
@@ -118,14 +118,14 @@ export function RouteResultsPanel({
           <Pressable
             accessibilityRole="button"
             onPress={onEditTrip}
-            style={styles.primaryAction}
+            style={({ pressed }) => [styles.primaryAction, pressed && Pressed]}
           >
             <Text style={styles.primaryActionText}>Edit locations</Text>
           </Pressable>
           <Pressable
             accessibilityRole="button"
             onPress={onRetry}
-            style={styles.secondaryAction}
+            style={({ pressed }) => [styles.secondaryAction, pressed && Pressed]}
           >
             <Text style={styles.secondaryActionText}>Retry</Text>
           </Pressable>
@@ -157,7 +157,7 @@ export function RouteResultsPanel({
           <Pressable
             accessibilityRole="button"
             onPress={onEditTrip}
-            style={styles.primaryAction}
+            style={({ pressed }) => [styles.primaryAction, pressed && Pressed]}
           >
             <Text style={styles.primaryActionText}>Modify trip</Text>
           </Pressable>
@@ -165,7 +165,7 @@ export function RouteResultsPanel({
             <Pressable
               accessibilityRole="button"
               onPress={onRetry}
-              style={styles.secondaryAction}
+              style={({ pressed }) => [styles.secondaryAction, pressed && Pressed]}
             >
               <Text style={styles.secondaryActionText}>Retry</Text>
             </Pressable>
@@ -187,14 +187,14 @@ export function RouteResultsPanel({
           <Pressable
             accessibilityRole="button"
             onPress={onRetry}
-            style={styles.primaryAction}
+            style={({ pressed }) => [styles.primaryAction, pressed && Pressed]}
           >
             <Text style={styles.primaryActionText}>Retry</Text>
           </Pressable>
           <Pressable
             accessibilityRole="button"
             onPress={onEditTrip}
-            style={styles.secondaryAction}
+            style={({ pressed }) => [styles.secondaryAction, pressed && Pressed]}
           >
             <Text style={styles.secondaryActionText}>Modify</Text>
           </Pressable>
@@ -215,14 +215,14 @@ export function RouteResultsPanel({
           <Pressable
             accessibilityRole="button"
             onPress={onRetry}
-            style={styles.primaryAction}
+            style={({ pressed }) => [styles.primaryAction, pressed && Pressed]}
           >
             <Text style={styles.primaryActionText}>Retry</Text>
           </Pressable>
           <Pressable
             accessibilityRole="button"
             onPress={onEditTrip}
-            style={styles.secondaryAction}
+            style={({ pressed }) => [styles.secondaryAction, pressed && Pressed]}
           >
             <Text style={styles.secondaryActionText}>Modify</Text>
           </Pressable>
@@ -236,13 +236,13 @@ export function RouteResultsPanel({
       <View style={styles.stateBox} testID="route-empty-state">
         <Text style={styles.stateTitle}>No route alternatives to show</Text>
         <Text style={styles.stateBody}>
-          Try modifying your origin or destination to search again.
+          Try another place.
         </Text>
         <View style={styles.stateActions}>
           <Pressable
             accessibilityRole="button"
             onPress={onEditTrip}
-            style={styles.primaryAction}
+            style={({ pressed }) => [styles.primaryAction, pressed && Pressed]}
           >
             <Text style={styles.primaryActionText}>Modify trip</Text>
           </Pressable>

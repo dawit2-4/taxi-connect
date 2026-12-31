@@ -26,7 +26,7 @@ import {
   friendlyQueueValidationMessage,
   submitQueueReport,
 } from "../services/queueService";
-import { Colors, Radius, Shadows, Spacing, Typography } from "../theme";
+import { Colors, Radius, Shadows, Spacing, Typography, Pressed } from "../theme";
 import { GlassPanel } from "./GlassPanel";
 import { QueueCorridor } from "./QueueEstimateCard";
 
@@ -230,7 +230,7 @@ export function QueueReportSheet({
           accessibilityLabel="Close queue report"
           testID="queue-close-button"
           onPress={handleClose}
-          style={styles.backButton}
+          style={({ pressed }) => [styles.backButton, pressed && Pressed]}
         >
           <Text style={styles.backButtonText}>←</Text>
         </Pressable>
@@ -248,7 +248,7 @@ export function QueueReportSheet({
             {`${corridor.fromName} → ${corridor.toName}`}
           </Text>
           <Text style={styles.hintText}>
-            Reporting the queue for the first leg of your selected route.
+            First leg only
           </Text>
 
           {submitted ? (
@@ -260,7 +260,7 @@ export function QueueReportSheet({
                 Thanks — your report helps other riders
               </Text>
               <Text style={styles.hintText}>
-                The queue estimate for this leg has been refreshed.
+                Estimate updated.
               </Text>
               <Pressable
                 accessibilityRole="button"

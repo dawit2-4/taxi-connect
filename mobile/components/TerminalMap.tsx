@@ -10,7 +10,7 @@ import {
 } from "@maplibre/maplibre-react-native";
 import { NearbyTerminal } from "../hooks/useNearbyTerminals";
 import { SelectedLocation } from "../services/terminalService";
-import { Colors, Radius, Shadows, Spacing, Typography } from "../theme";
+import { Colors, Radius, Shadows, Spacing, Typography, Pressed } from "../theme";
 import { Coordinates, computeRegionBounds } from "../utils/geo";
 import { RouteMapGeometry } from "../utils/routeVisualization";
 
@@ -484,7 +484,7 @@ export function TerminalMap({
               setTileError(false);
               setStyleRevision((r) => r + 1);
             }}
-            style={styles.tileRetryButton}
+            style={({ pressed }) => [styles.tileRetryButton, pressed && Pressed]}
           >
             <Text style={styles.tileRetryText}>Reload</Text>
           </Pressable>

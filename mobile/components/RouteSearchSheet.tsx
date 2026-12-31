@@ -22,7 +22,7 @@ import {
   buildRouteSearchPayload,
   validateRouteSelection,
 } from "../services/terminalService";
-import { Colors, Radius, Spacing, Typography } from "../theme";
+import { Colors, Radius, Spacing, Typography, Pressed } from "../theme";
 import { GlassPanel } from "./GlassPanel";
 import { MinibusIcon } from "./MinibusIcon";
 import { Coordinates, formatDistance } from "../utils/geo";
@@ -250,7 +250,7 @@ export function RouteSearchSheet({
             Keyboard.dismiss();
             onClose();
           }}
-          style={styles.backButton}
+          style={({ pressed }) => [styles.backButton, pressed && Pressed]}
         >
           <Text style={styles.backButtonText}>←</Text>
         </Pressable>
@@ -293,7 +293,7 @@ export function RouteSearchSheet({
                 testID="clear-origin-button"
                 onPress={handleClearOrigin}
                 hitSlop={10}
-                style={styles.clearBtn}
+                style={({ pressed }) => [styles.clearBtn, pressed && Pressed]}
               >
                 <Text style={styles.clearBtnText}>×</Text>
               </Pressable>
@@ -328,7 +328,7 @@ export function RouteSearchSheet({
                 testID="clear-destination-button"
                 onPress={handleClearDestination}
                 hitSlop={10}
-                style={styles.clearBtn}
+                style={({ pressed }) => [styles.clearBtn, pressed && Pressed]}
               >
                 <Text style={styles.clearBtnText}>×</Text>
               </Pressable>
@@ -341,7 +341,7 @@ export function RouteSearchSheet({
           accessibilityLabel="Swap origin and destination"
           testID="swap-locations-button"
           onPress={handleSwap}
-          style={styles.swapButton}
+          style={({ pressed }) => [styles.swapButton, pressed && Pressed]}
         >
           <Text style={styles.swapButtonText}>⇅</Text>
         </Pressable>
@@ -395,7 +395,7 @@ export function RouteSearchSheet({
         {terminalsError && terminalResults.length === 0 && (
           <View style={styles.stateBanner}>
             <Text style={styles.stateErrorText}>{terminalsError}</Text>
-            <Pressable onPress={retryTerminals} style={styles.retryPill}>
+            <Pressable onPress={retryTerminals} style={({ pressed }) => [styles.retryPill, pressed && Pressed]}>
               <Text style={styles.retryPillText}>Retry</Text>
             </Pressable>
           </View>
@@ -451,7 +451,7 @@ export function RouteSearchSheet({
             {placesError && (
               <View style={styles.stateBanner}>
                 <Text style={styles.stateErrorText}>{placesError}</Text>
-                <Pressable onPress={retryPlaces} style={styles.retryPill}>
+                <Pressable onPress={retryPlaces} style={({ pressed }) => [styles.retryPill, pressed && Pressed]}>
                   <Text style={styles.retryPillText}>Retry</Text>
                 </Pressable>
               </View>

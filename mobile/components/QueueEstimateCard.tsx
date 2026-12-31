@@ -7,7 +7,7 @@ import {
   View,
 } from "react-native";
 import { CrowdLevel, QueueEstimate } from "../services/queueService";
-import { Colors, Radius, Spacing, Typography } from "../theme";
+import { Colors, Radius, Spacing, Typography, Pressed } from "../theme";
 
 export interface QueueCorridor {
   fromTerminalId: string;
@@ -103,7 +103,7 @@ export function QueueEstimateCard({
             accessibilityRole="button"
             testID="queue-estimate-retry"
             onPress={onRetry}
-            style={styles.retryButton}
+            style={({ pressed }) => [styles.retryButton, pressed && Pressed]}
           >
             <Text style={styles.retryButtonText}>Retry</Text>
           </Pressable>
