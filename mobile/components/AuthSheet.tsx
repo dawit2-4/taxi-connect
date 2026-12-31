@@ -15,6 +15,9 @@ import {
 import { useAuth } from "../hooks/useAuth";
 import { validateAuthInput } from "../services/authService";
 import { Colors, Radius, Shadows, Spacing, Typography, Pressed } from "../theme";
+import { AvatarArt } from "./Avatar";
+import { AvatarPicker } from "./AvatarPicker";
+import { BackButton } from "./BackButton";
 import { GlassPanel } from "./GlassPanel";
 import { MinibusIcon } from "./MinibusIcon";
 
@@ -25,8 +28,8 @@ interface AuthSheetProps {
   /** True when a previous session expired; shows the re-login notice. */
   sessionExpired: boolean;
   onClose: () => void;
-  /** Reopen the first-time walkthrough / user manual from the account view. */
-  onShowWalkthrough?: () => void;
+  /** Replay the onboarding tour from the account view. */
+  onShowTour?: () => void;
   /**
    * Mandatory auth gate (Dawit's instruction): full-screen, opaque, no
    * close/skip — a logged-out user must log in or create an account
@@ -42,14 +45,24 @@ const GENERIC_ERROR =
 const LOGOUT_ERROR =
   "Could not log out. Please try again.";
 
+/**
+ * Backend trust fields are 0..1 (user/service.go validates reputation
+ * between 0 and 1; accuracy fixtures are 0.88-0.92). Display whole
+ * points/percent, clamped — never invent a different scale.
+ */
+function trustPoints(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.round(Math.min(Math.max(value, 0), 1) * 100);
+}
+
 export function AuthSheet({
   visible,
   sessionExpired,
   onClose,
-  onShowWalkthrough,
+  onShowTour,
   gate = false,
 }: AuthSheetProps) {
-  const { user, login, register, logout } = useAuth();
+  const { user, login, register, logout, updateAvatar } = useAuth();
   const [mode, setMode] = useState<AuthMode>("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -60,6 +73,7 @@ export function AuthSheet({
   const [focusedField, setFocusedField] = useState<"email" | "password" | null>(
     null,
   );
+  const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
 
   if (!visible) return null;
 
@@ -67,6 +81,7 @@ export function AuthSheet({
     // Clear any stale error so the next open starts fresh.
     setError(null);
     setShowPassword(false);
+    setAvatarPickerOpen(false);
     Keyboard.dismiss();
     onClose();
   };
@@ -132,15 +147,7 @@ export function AuthSheet({
         {gate && !user ? (
           <View style={styles.headerSpacer} />
         ) : (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Close account"
-            testID="auth-close-button"
-            onPress={handleClose}
-            style={({ pressed }) => [styles.backButton, pressed && Pressed]}
-          >
-            <Text style={styles.backButtonText}>←</Text>
-          </Pressable>
+          <BackButton testID="auth-close-button" onPress={handleClose} />
         )}
         <Text style={styles.headerTitle}>
           {user
@@ -161,26 +168,69 @@ export function AuthSheet({
           showsVerticalScrollIndicator={false}
         >
         <View style={styles.accountCard}>
-          <View style={styles.avatarCircle}>
-            <Text style={styles.avatarInitial}>
-              {user.email.trim().charAt(0).toUpperCase() || "?"}
-            </Text>
-          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Change avatar"
+            testID="auth-avatar-button"
+            onPress={() => setAvatarPickerOpen(true)}
+            style={({ pressed }) => pressed && Pressed}
+          >
+            <AvatarArt
+              avatarId={user.avatar}
+              size={76}
+              initial={user.email.trim().charAt(0).toUpperCase() || "?"}
+              testID="auth-current-avatar"
+            />
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            testID="auth-change-avatar-button"
+            onPress={() => setAvatarPickerOpen(true)}
+            style={({ pressed }) => [styles.changeAvatarButton, pressed && Pressed]}
+          >
+            <Text style={styles.changeAvatarText}>Change avatar</Text>
+          </Pressable>
           <Text style={styles.accountLabel}>SIGNED IN AS</Text>
-          <Text style={styles.accountEmail} numberOfLines={1}>
+          <Text
+            style={styles.accountEmail}
+            accessibilityLabel={user.email}
+          >
             {user.email}
           </Text>
           <Text style={styles.accountRole}>Role: {user.role}</Text>
+
+          <View style={styles.trustCard} testID="auth-trust-score">
+            <View style={styles.trustMain}>
+              <Text style={styles.trustLabel}>TRUST SCORE</Text>
+              <Text style={styles.trustNumber} testID="auth-trust-value">
+                {trustPoints(user.reputation_score)}
+                <Text style={styles.trustOutOf}> / 100</Text>
+              </Text>
+            </View>
+            <View style={styles.trustStats}>
+              <Text style={styles.trustStat} testID="auth-report-count">
+                {user.report_count}{" "}
+                {user.report_count === 1 ? "report" : "reports"}
+              </Text>
+              <Text style={styles.trustStat} testID="auth-accuracy-rate">
+                {trustPoints(user.accuracy_rate)}% accurate
+              </Text>
+            </View>
+          </View>
+          <Text style={styles.trustHint}>
+            Trust score grows when your queue reports match other riders.
+          </Text>
+
           {error && (
             <Text style={styles.errorText} testID="auth-error">
               {error}
             </Text>
           )}
-          {onShowWalkthrough && (
+          {onShowTour && (
             <Pressable
               accessibilityRole="button"
               testID="auth-walkthrough-button"
-              onPress={onShowWalkthrough}
+              onPress={onShowTour}
               style={({ pressed }) => [
                 styles.walkthroughButton,
                 pressed && styles.pressedOpacity,
@@ -212,13 +262,14 @@ export function AuthSheet({
         </ScrollView>
       ) : (
         <ScrollView
+          testID="auth-form-scroll"
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
         <View style={styles.formCard}>
           <View style={styles.brandMark}>
-            <MinibusIcon size={gate ? 132 : 72} />
+            <MinibusIcon size={gate ? 84 : 64} />
             {gate && (
               <>
                 <View style={styles.heroRoute}>
@@ -242,6 +293,59 @@ export function AuthSheet({
               </Text>
             </View>
           )}
+
+          <View style={styles.modeSelector} testID="auth-mode-selector">
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Log in with email"
+              accessibilityState={{ selected: mode === "login" }}
+              testID="auth-login-with-email-button"
+              onPress={() => {
+                setMode("login");
+                setError(null);
+              }}
+              style={({ pressed }) => [
+                styles.modeOption,
+                mode === "login" && styles.modeOptionSelected,
+                pressed && Pressed,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.modeOptionText,
+                  mode === "login" && styles.modeOptionTextSelected,
+                ]}
+                numberOfLines={1}
+              >
+                Log in with email
+              </Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Create account"
+              accessibilityState={{ selected: mode === "register" }}
+              testID="auth-register-mode-button"
+              onPress={() => {
+                setMode("register");
+                setError(null);
+              }}
+              style={({ pressed }) => [
+                styles.modeOption,
+                mode === "register" && styles.modeOptionSelected,
+                pressed && Pressed,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.modeOptionText,
+                  mode === "register" && styles.modeOptionTextSelected,
+                ]}
+                numberOfLines={1}
+              >
+                Create account
+              </Text>
+            </Pressable>
+          </View>
 
           <Text style={styles.fieldLabel}>EMAIL</Text>
           <TextInput
@@ -353,6 +457,15 @@ export function AuthSheet({
       )}
         </GlassPanel>
       </KeyboardAvoidingView>
+      {user && (
+        <AvatarPicker
+          visible={avatarPickerOpen}
+          currentAvatar={user.avatar}
+          initial={user.email.trim().charAt(0).toUpperCase() || "?"}
+          onSave={updateAvatar}
+          onClose={() => setAvatarPickerOpen(false)}
+        />
+      )}
     </View>
   );
 }
@@ -395,20 +508,35 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.lg,
     paddingBottom: Spacing.md,
   },
-  backButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+  modeSelector: {
+    flexDirection: "row",
+    gap: Spacing.sm,
     backgroundColor: Colors.surfaceSubtle,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: Colors.glassBorder,
+    borderRadius: Radius.pill,
+    padding: 4,
+    marginTop: Spacing.sm,
+  },
+  modeOption: {
+    flex: 1,
+    minHeight: 48,
+    borderRadius: Radius.pill,
     alignItems: "center",
     justifyContent: "center",
+    paddingHorizontal: Spacing.sm,
   },
-  backButtonText: {
-    fontSize: 20,
-    color: Colors.primaryText,
-    fontWeight: "600",
+  modeOptionSelected: {
+    backgroundColor: Colors.accent,
+  },
+  modeOptionText: {
+    ...Typography.caption,
+    fontSize: 13,
+    color: Colors.secondaryText,
+    fontWeight: "700",
+  },
+  modeOptionTextSelected: {
+    color: Colors.onAccent,
   },
   headerTitle: {
     ...Typography.h2,
@@ -478,19 +606,61 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     color: Colors.accent,
   },
-  avatarCircle: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: Colors.accent,
-    alignItems: "center",
+  changeAvatarButton: {
+    minHeight: 44,
     justifyContent: "center",
-    marginBottom: Spacing.xs,
+    paddingHorizontal: Spacing.md,
   },
-  avatarInitial: {
-    fontSize: 28,
+  changeAvatarText: {
+    ...Typography.caption,
+    fontSize: 13,
+    color: Colors.accent,
     fontWeight: "700",
-    color: Colors.onAccent,
+  },
+  trustCard: {
+    alignSelf: "stretch",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: Spacing.lg,
+    backgroundColor: Colors.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: Colors.glassBorder,
+    borderRadius: Radius.xl,
+    paddingHorizontal: Spacing.xl,
+    paddingVertical: Spacing.lg,
+    marginTop: Spacing.md,
+  },
+  trustMain: {
+    gap: Spacing.xs,
+  },
+  trustLabel: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: Colors.mutedText,
+    letterSpacing: 1,
+  },
+  trustNumber: {
+    ...Typography.displayNumber,
+    color: Colors.accent,
+  },
+  trustOutOf: {
+    fontSize: 16,
+    fontWeight: "500",
+    color: Colors.mutedText,
+  },
+  trustStats: {
+    alignItems: "flex-end",
+    gap: Spacing.xs,
+  },
+  trustStat: {
+    ...Typography.subtitle,
+    color: Colors.primaryText,
+  },
+  trustHint: {
+    ...Typography.caption,
+    color: Colors.secondaryText,
+    textAlign: "center",
   },
   noticeBanner: {
     backgroundColor: Colors.warningSoft,
@@ -572,6 +742,9 @@ const styles = StyleSheet.create({
     ...Typography.subtitle,
     fontSize: 17,
     color: Colors.primaryText,
+    textAlign: "center",
+    flexShrink: 1,
+    alignSelf: "stretch",
   },
   accountRole: {
     ...Typography.caption,

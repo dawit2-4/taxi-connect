@@ -13,6 +13,7 @@ import {
   getMe,
   login as loginRequest,
   register as registerRequest,
+  updateAvatar as updateAvatarRequest,
 } from "../services/authService";
 import {
   clearAuthToken,
@@ -32,6 +33,13 @@ export interface AuthContextValue {
   login: (email: string, password: string) => Promise<void>;
   register: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
+  /**
+   * Change the current user's avatar preset (user.avatar, alongside the
+   * trust fields user.reputation_score / report_count / accuracy_rate).
+   * Updates local state only after the server accepts; a 401 clears the
+   * session like handleUnauthorized and the error is rethrown.
+   */
+  updateAvatar: (avatarId: string) => Promise<void>;
   /**
    * Single place where a 401 response is handled: clears the stored token
    * and auth state, and flags the session as expired so the login sheet
@@ -179,6 +187,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setSessionExpired(false);
   }, [clearStoredToken, clearAuthState]);
 
+  const updateAvatar = useCallback(
+    async (avatarId: string) => {
+      if (!token) {
+        throw new Error("Log in to change your avatar.");
+      }
+      try {
+        const avatar = await updateAvatarRequest(token, avatarId);
+        if (!mountedRef.current) return;
+        setUser((previous) =>
+          previous ? { ...previous, avatar } : previous,
+        );
+      } catch (error) {
+        if (error instanceof AuthSessionExpiredError) {
+          await handleUnauthorized();
+        }
+        throw error;
+      }
+    },
+    [token, handleUnauthorized],
+  );
+
   const value = useMemo<AuthContextValue>(
     () => ({
       status,
@@ -188,6 +217,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       login,
       register,
       logout,
+      updateAvatar,
       handleUnauthorized,
       dismissSessionExpired,
     }),
@@ -199,6 +229,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       login,
       register,
       logout,
+      updateAvatar,
       handleUnauthorized,
       dismissSessionExpired,
     ],

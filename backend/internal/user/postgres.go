@@ -27,13 +27,14 @@ var (
 	ErrUnexpectedNoRows  = errors.New("unexpected no rows returned")
 )
 
-const userSelectColumns = `id, email, password, created_at, is_active, reputation_score, report_count, accuracy_rate, role`
+const userSelectColumns = `id, email, password, created_at, is_active, reputation_score, report_count, accuracy_rate, role, avatar`
 
 type rowScanner interface {
 	Scan(dest ...interface{}) error
 }
 
-// scanUser scans all 9 user columns consistently and handles nullable accuracy_rate.
+// scanUser scans all 10 user columns consistently and handles nullable accuracy_rate.
+// Scan order must match userSelectColumns exactly.
 func scanUser(scanner rowScanner) (User, error) {
 	var user User
 	var accuracyRate sql.NullFloat64
@@ -47,6 +48,7 @@ func scanUser(scanner rowScanner) (User, error) {
 		&user.ReportCount,
 		&accuracyRate,
 		&user.Role,
+		&user.Avatar,
 	)
 	if err != nil {
 		return User{}, err
@@ -58,12 +60,15 @@ func scanUser(scanner rowScanner) (User, error) {
 }
 
 func (r *postgresUserRepository) CreateUser(ctx context.Context, user User) (uuid.UUID, error) {
+	if user.Avatar == "" {
+		user.Avatar = DefaultAvatar
+	}
 	var id uuid.UUID
 	err := r.db.QueryRowContext(ctx,
-		`INSERT INTO users (email, password, created_at, is_active, reputation_score, report_count, accuracy_rate, role)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		`INSERT INTO users (email, password, created_at, is_active, reputation_score, report_count, accuracy_rate, role, avatar)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 		 RETURNING id`,
-		user.Email, user.Password, user.CreatedAt, user.IsActive, user.ReputationScore, user.ReportCount, user.AccuracyRate, user.Role,
+		user.Email, user.Password, user.CreatedAt, user.IsActive, user.ReputationScore, user.ReportCount, user.AccuracyRate, user.Role, user.Avatar,
 	).Scan(&id)
 	if err != nil {
 		switch {
@@ -124,14 +129,37 @@ func (r *postgresUserRepository) GetUserByEmail(ctx context.Context, email strin
 
 // UpdateUser updates an existing user's fields.
 func (r *postgresUserRepository) UpdateUser(ctx context.Context, user User) error {
+	if user.Avatar == "" {
+		user.Avatar = DefaultAvatar
+	}
 	result, err := r.db.ExecContext(ctx,
 		`UPDATE users
-		 SET email = $2, password = $3, created_at = $4, is_active = $5, reputation_score = $6, report_count = $7, accuracy_rate = $8, role = $9
+		 SET email = $2, password = $3, created_at = $4, is_active = $5, reputation_score = $6, report_count = $7, accuracy_rate = $8, role = $9, avatar = $10
 		 WHERE id = $1`,
-		user.ID, user.Email, user.Password, user.CreatedAt, user.IsActive, user.ReputationScore, user.ReportCount, user.AccuracyRate, user.Role,
+		user.ID, user.Email, user.Password, user.CreatedAt, user.IsActive, user.ReputationScore, user.ReportCount, user.AccuracyRate, user.Role, user.Avatar,
 	)
 	if err != nil {
 		return fmt.Errorf("failed to update user: %w", err)
+	}
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("failed to check rows affected: %w", err)
+	}
+	if rowsAffected == 0 {
+		return ErrUserNotFound
+	}
+	return nil
+}
+
+// UpdateAvatar updates only the avatar preset for one user. Validation of
+// the avatar id against the allowlist happens in the service layer.
+func (r *postgresUserRepository) UpdateAvatar(ctx context.Context, id uuid.UUID, avatar string) error {
+	result, err := r.db.ExecContext(ctx,
+		`UPDATE users SET avatar = $2 WHERE id = $1`,
+		id, avatar,
+	)
+	if err != nil {
+		return fmt.Errorf("failed to update user avatar: %w", err)
 	}
 	rowsAffected, err := result.RowsAffected()
 	if err != nil {

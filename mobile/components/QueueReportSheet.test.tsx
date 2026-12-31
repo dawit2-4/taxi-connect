@@ -41,12 +41,21 @@ const corridor: QueueCorridor = {
 function baseAuth(overrides: Partial<AuthContextValue> = {}): AuthContextValue {
   return {
     status: "authenticated",
-    user: { id: "user-1", email: "dawit@example.com", role: "user" },
+    user: {
+      id: "user-1",
+      email: "dawit@example.com",
+      role: "user",
+      reputation_score: 0,
+      report_count: 0,
+      accuracy_rate: 0,
+      avatar: "default",
+    },
     token: "jwt-token",
     sessionExpired: false,
     login: jest.fn<(email: string, password: string) => Promise<void>>(),
     register: jest.fn<(email: string, password: string) => Promise<void>>(),
     logout: jest.fn<() => Promise<void>>(),
+    updateAvatar: jest.fn<(avatarId: string) => Promise<void>>(),
     handleUnauthorized: jest.fn<() => Promise<void>>(),
     dismissSessionExpired: jest.fn<() => void>(),
     ...overrides,
@@ -124,6 +133,14 @@ describe("validateQueueReportForm", () => {
 });
 
 describe("QueueReportSheet", () => {
+  it("closes from the Back button", async () => {
+    const onClose = jest.fn();
+    const { getByLabelText, getByTestId } = await renderSheet({ onClose });
+    expect(getByLabelText("Back")).toBeTruthy();
+    await fireEvent.press(getByTestId("queue-close-button"));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it("names the first-leg corridor and blocks an empty form", async () => {
     const { getByText, getByTestId } = await renderSheet();
 

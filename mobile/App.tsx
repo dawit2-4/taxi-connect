@@ -23,10 +23,15 @@ import { MinibusIcon } from "./components/MinibusIcon";
 import { NearbyTerminalsSheet } from "./components/NearbyTerminalsSheet";
 import { QueueCorridor } from "./components/QueueEstimateCard";
 import { QueueReportSheet } from "./components/QueueReportSheet";
+import { ReportQueueButton } from "./components/ReportQueueButton";
 import { RouteSearchSheet } from "./components/RouteSearchSheet";
 import { SplashAnimation } from "./components/SplashAnimation";
 import { TerminalMap } from "./components/TerminalMap";
-import { WalkthroughSheet } from "./components/WalkthroughSheet";
+import {
+  OnboardingTour,
+  TourTargetKey,
+  TourTargetRect,
+} from "./components/OnboardingTour";
 import { GlassBlurTarget } from "./components/GlassPanel";
 import { AuthProvider, useAuth } from "./hooks/useAuth";
 import {
@@ -47,14 +52,14 @@ import {
   hasSeenWalkthrough,
   markWalkthroughSeen,
 } from "./services/walkthroughStorage";
-import { Colors } from "./theme";
+import { Colors, Spacing } from "./theme";
 import {
   buildRouteMapGeometry,
   buildTerminalMap,
 } from "./utils/routeVisualization";
 
 export type TopmostSheet =
-  | "walkthrough"
+  | "tour"
   | "queueReport"
   | "auth"
   | "search"
@@ -62,19 +67,19 @@ export type TopmostSheet =
 
 /**
  * Which open sheet the Android hardware back button should close first,
- * in visual z-order (walkthrough renders on top of everything, then the
+ * in visual z-order (the onboarding tour renders on top of everything, then the
  * report sheet, auth, route search, then the selected-terminal detail in
  * the nearby sheet). Returns null when nothing is open so the OS default
  * (exit) applies.
  */
 export function getTopmostSheet(state: {
-  walkthroughOpen: boolean;
+  tourOpen: boolean;
   queueReportOpen: boolean;
   authOpen: boolean;
   searchOpen: boolean;
   terminalSelected: boolean;
 }): TopmostSheet | null {
-  if (state.walkthroughOpen) return "walkthrough";
+  if (state.tourOpen) return "tour";
   if (state.queueReportOpen) return "queueReport";
   if (state.authOpen) return "auth";
   if (state.searchOpen) return "search";
@@ -97,7 +102,7 @@ export default function App() {
 }
 
 function AppContent() {
-  const { height: windowHeight } = useWindowDimensions();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const collapsedHeight = useMemo(
     () => Math.round(Math.max(240, Math.min(340, windowHeight * 0.32))),
     [windowHeight],
@@ -121,8 +126,20 @@ function AppContent() {
   const [isSplashVisible, setIsSplashVisible] = useState(true);
   // 0 is the cold start (full animation); each reopen increments it.
   const [splashRun, setSplashRun] = useState(0);
-  const [isWalkthroughOpen, setIsWalkthroughOpen] = useState(false);
+  const [isTourOpen, setIsTourOpen] = useState(false);
+  const [tourStep, setTourStep] = useState(0);
+  const [tourTargets, setTourTargets] = useState<
+    Partial<Record<TourTargetKey, TourTargetRect>>
+  >({});
+  // Real UI targets for the tour highlight ring.
+  const searchTargetRef = useRef<View | null>(null);
+  const reportTargetRef = useRef<View | null>(null);
+  const accountTargetRef = useRef<View | null>(null);
+  const terminalsTargetRef = useRef<View | null>(null);
   const [pendingQueueReport, setPendingQueueReport] = useState(false);
+  // True when Report was tapped with no route corridor yet: the plan-trip
+  // sheet opens with a hint instead of inventing a corridor to report.
+  const [reportHint, setReportHint] = useState(false);
   const { status: authStatus, token, user, sessionExpired, dismissSessionExpired } =
     useAuth();
 
@@ -168,18 +185,76 @@ function AppContent() {
     dismissSessionExpired();
   }, [dismissSessionExpired]);
 
-  const handleCloseWalkthrough = useCallback(() => {
-    setIsWalkthroughOpen(false);
+  const handleCloseSearch = useCallback(() => {
+    setIsSearchOpen(false);
+    setReportHint(false);
+  }, []);
+
+  // Fixed anchor regions, used until (or unless) a target measures
+  // successfully — a failed measurement must never block the tour.
+  const tourFallbackTargets = useMemo<
+    Record<TourTargetKey, TourTargetRect>
+  >(
+    () => ({
+      search: { x: Spacing.md, y: 110, width: windowWidth - Spacing.md * 2, height: 56 },
+      report: {
+        x: windowWidth - 180,
+        y: windowHeight - collapsedHeight - 110,
+        width: 164,
+        height: 52,
+      },
+      account: { x: windowWidth - 190, y: 48, width: 178, height: 44 },
+      terminals: {
+        x: Spacing.md,
+        y: windowHeight - collapsedHeight,
+        width: windowWidth - Spacing.md * 2,
+        height: 64,
+      },
+    }),
+    [windowWidth, windowHeight, collapsedHeight],
+  );
+
+  const measureTourTargets = useCallback(() => {
+    const refs: Record<TourTargetKey, React.RefObject<View | null>> = {
+      search: searchTargetRef,
+      report: reportTargetRef,
+      account: accountTargetRef,
+      terminals: terminalsTargetRef,
+    };
+    (Object.keys(refs) as TourTargetKey[]).forEach((key) => {
+      refs[key].current?.measureInWindow((x, y, width, height) => {
+        if (width > 0 && height > 0) {
+          setTourTargets((prev) => ({ ...prev, [key]: { x, y, width, height } }));
+        }
+      });
+    });
+  }, []);
+
+  const openTour = useCallback(() => {
+    setTourStep(0);
+    setTourTargets({});
+    setIsTourOpen(true);
+  }, []);
+
+  const handleCloseTour = useCallback(() => {
+    setIsTourOpen(false);
     void markWalkthroughSeen();
   }, []);
 
-  // First-time walkthrough: show once after the first successful login or
-  // registration in this session (unauthenticated -> authenticated). A
-  // restored session on cold open (loading -> authenticated) does not
-  // trigger it, and neither does a login that was started from
-  // "Report queue" — that user is mid-task and returns to the form; the
-  // walkthrough stays unseen for their next login, and is always
-  // replayable from the account view.
+  // Measure once the tour is up (targets are laid out by then) and again
+  // on each step, in case layout shifted (e.g. the sheet height).
+  useEffect(() => {
+    if (isTourOpen) measureTourTargets();
+  }, [isTourOpen, tourStep, measureTourTargets]);
+
+  // First-login onboarding tour: show once after the first successful
+  // login or registration in this session (unauthenticated ->
+  // authenticated). A restored session on cold open (loading ->
+  // authenticated) does not trigger it, and neither does a login that
+  // was started from "Report queue" — that user is mid-task and returns
+  // to the form; the tour stays unseen for their next login, and is
+  // always replayable from the account view. Same seen-flag storage key
+  // as the old walkthrough sheet.
   const prevAuthStatusRef = useRef(authStatus);
   useEffect(() => {
     const prev = prevAuthStatusRef.current;
@@ -194,13 +269,13 @@ function AppContent() {
     let cancelled = false;
     void hasSeenWalkthrough().then((seen) => {
       if (!cancelled && !seen) {
-        setIsWalkthroughOpen(true);
+        openTour();
       }
     });
     return () => {
       cancelled = true;
     };
-  }, [authStatus, pendingQueueReport]);
+  }, [authStatus, pendingQueueReport, openTour]);
 
   // Android hardware back closes the topmost open sheet instead of
   // exiting the app; with nothing open the OS default applies.
@@ -214,15 +289,21 @@ function AppContent() {
           return true;
         }
         const topmost = getTopmostSheet({
-          walkthroughOpen: isWalkthroughOpen,
+          tourOpen: isTourOpen,
           queueReportOpen: isQueueReportOpen,
           authOpen: isAuthOpen,
           searchOpen: isSearchOpen,
           terminalSelected: selectedTerminalId !== null,
         });
         switch (topmost) {
-          case "walkthrough":
-            handleCloseWalkthrough();
+          case "tour":
+            // Back steps back through the tour; from the first step it
+            // skips (closes) the tour. Topmost layer either way.
+            if (tourStep > 0) {
+              setTourStep(tourStep - 1);
+            } else {
+              handleCloseTour();
+            }
             return true;
           case "queueReport":
             setIsQueueReportOpen(false);
@@ -231,7 +312,7 @@ function AppContent() {
             handleCloseAuth();
             return true;
           case "search":
-            setIsSearchOpen(false);
+            handleCloseSearch();
             return true;
           case "terminal":
             setSelectedTerminalId(null);
@@ -246,13 +327,15 @@ function AppContent() {
     isSplashVisible,
     isAuthGateVisible,
     isRestoringSession,
-    isWalkthroughOpen,
+    isTourOpen,
+    tourStep,
     isQueueReportOpen,
     isAuthOpen,
     isSearchOpen,
     selectedTerminalId,
     handleCloseAuth,
-    handleCloseWalkthrough,
+    handleCloseSearch,
+    handleCloseTour,
   ]);
   const [origin, setOrigin] = useState<SelectedLocation | null>(null);
   const [destination, setDestination] = useState<SelectedLocation | null>(null);
@@ -390,6 +473,18 @@ function AppContent() {
     }
   }, [queueCorridor, authStatus, token]);
 
+  // Dedicated always-visible Report button: with a first-leg corridor it
+  // opens the existing report sheet; without one it guides the rider to
+  // plan a trip first rather than inventing a corridor.
+  const handleDedicatedReport = useCallback(() => {
+    if (queueCorridor) {
+      handleReportQueue();
+    } else {
+      setReportHint(true);
+      setIsSearchOpen(true);
+    }
+  }, [queueCorridor, handleReportQueue]);
+
   const handleQueueSessionExpired = useCallback(() => {
     // handleUnauthorized (in the sheet) reopens the login sheet via the
     // sessionExpired effect; queue a return to the form after re-login.
@@ -475,6 +570,7 @@ function AppContent() {
       setConfirmedTrip(payload);
       setSelectedTerminalId(null);
       setIsSearchOpen(false);
+      setReportHint(false);
       void planRoute(payload);
     },
     [planRoute],
@@ -506,7 +602,13 @@ function AppContent() {
         origin={origin}
         destination={destination}
         authLabel={user ? user.email : "Log in"}
-        onPress={() => setIsSearchOpen(true)}
+        avatarId={user ? user.avatar : null}
+        searchTargetRef={searchTargetRef}
+        accountTargetRef={accountTargetRef}
+        onPress={() => {
+          setReportHint(false);
+          setIsSearchOpen(true);
+        }}
         onClearTrip={handleClearTrip}
         onAuthPress={() => setIsAuthOpen(true)}
       />
@@ -546,16 +648,28 @@ function AppContent() {
         onRetryQueueEstimate={refreshQueueEstimate}
         onReportQueue={handleReportQueue}
         queueLive={queueSocketStatus === "live"}
-        onEditTrip={() => setIsSearchOpen(true)}
+        onEditTrip={() => {
+          setReportHint(false);
+          setIsSearchOpen(true);
+        }}
         onClearTrip={handleClearTrip}
         onChangeRadius={setRadiusMeters}
         onSelectTerminal={handleSelectTerminal}
         onFocusTerminal={handleFocusTerminal}
         onClearSelection={() => setSelectedTerminalId(null)}
+        headerTargetRef={terminalsTargetRef}
         onRetryLocation={() => void refreshLocation({ allowSystemDialog: true })}
         onOpenSettings={() => void openLocationSettings()}
         onRetryTerminals={refreshTerminals}
       />
+
+      {authStatus === "authenticated" && !isSplashVisible && (
+        <ReportQueueButton
+          bottom={collapsedHeight + Spacing.md * 2}
+          onPress={handleDedicatedReport}
+          targetRef={reportTargetRef}
+        />
+      )}
 
       {isSearchOpen && (
         <RouteSearchSheet
@@ -573,8 +687,9 @@ function AppContent() {
           onRequestLocation={() =>
             void refreshLocation({ allowSystemDialog: true })
           }
-          onClose={() => setIsSearchOpen(false)}
+          onClose={handleCloseSearch}
           onFindRoutes={handleFindRoutes}
+          reportHint={reportHint}
         />
       )}
 
@@ -582,7 +697,10 @@ function AppContent() {
         visible={isAuthOpen}
         sessionExpired={sessionExpired}
         onClose={handleCloseAuth}
-        onShowWalkthrough={() => setIsWalkthroughOpen(true)}
+        onShowTour={() => {
+          setIsAuthOpen(false);
+          openTour();
+        }}
       />
 
       {queueCorridor && (
@@ -594,11 +712,6 @@ function AppContent() {
           onSessionExpired={handleQueueSessionExpired}
         />
       )}
-
-      <WalkthroughSheet
-        visible={isWalkthroughOpen}
-        onClose={handleCloseWalkthrough}
-      />
 
       {isAuthGateVisible && (
         <AuthSheet
@@ -618,6 +731,14 @@ function AppContent() {
           <ActivityIndicator color={Colors.accent} />
         </View>
       )}
+
+      <OnboardingTour
+        visible={isTourOpen}
+        step={tourStep}
+        onStepChange={setTourStep}
+        targets={{ ...tourFallbackTargets, ...tourTargets }}
+        onClose={handleCloseTour}
+      />
 
       {isSplashVisible && (
         <SplashAnimation

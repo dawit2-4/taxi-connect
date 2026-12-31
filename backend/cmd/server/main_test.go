@@ -78,6 +78,18 @@ func (r *inMemoryUserRepo) UpdateUser(_ context.Context, u userpkg.User) error {
 	return nil
 }
 
+func (r *inMemoryUserRepo) UpdateAvatar(_ context.Context, id uuid.UUID, avatar string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	u, ok := r.users[id]
+	if !ok {
+		return userpkg.ErrUserNotFound
+	}
+	u.Avatar = avatar
+	r.users[id] = u
+	return nil
+}
+
 func (r *inMemoryUserRepo) DeleteUser(_ context.Context, id uuid.UUID) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -544,4 +556,95 @@ func TestAdminAuthorizationUsesCurrentDatabaseRole(t *testing.T) {
 	// carries the "user" claim — the same token must now get 201.
 	setRole("user@example.com", "admin")
 	assert.Equal(t, http.StatusCreated, doReq(http.MethodPost, "/terminals", terminalBody, userToken).Code)
+}
+
+// TestUpdateAvatarEndpoint covers PATCH /auth/me/avatar: JWT required,
+// allowlist validation, happy path reflected in /auth/me (with the trust
+// fields), and isolation — one user cannot change another's avatar.
+func TestUpdateAvatarEndpoint(t *testing.T) {
+	userRepo := newInMemoryUserRepo()
+	userSvc := userpkg.NewUserService(userRepo)
+	termRepo := &stubTerminalRepo{ids: map[uuid.UUID]terminals.Terminal{}}
+	termHandler := terminals.NewTerminalHandler(terminals.NewTerminalService(termRepo), nil)
+	cm := queue.NewConnectionManager()
+	qSvc := queue.NewQueueService(&stubQueueRepo{}, userRepo, termRepo, &queue.SimpleQueueNotifier{ConnMgr: cm})
+	qHandler := queue.NewQueueHandler(qSvc, cm)
+	jwtSecret := []byte("unit-test-jwt-secret-key-at-least-32-bytes")
+	mux := newRouter(termHandler, qHandler, userSvc, userRepo, jwtSecret)
+
+	doReq := func(method, path, body, token string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+	registerAndLogin := func(email string) string {
+		t.Helper()
+		body := `{"email":"` + email + `","password":"supersecretpassword"}`
+		require.Equal(t, http.StatusCreated, doReq(http.MethodPost, "/auth/register", body, "").Code)
+		rec := doReq(http.MethodPost, "/auth/login", body, "")
+		require.Equal(t, http.StatusOK, rec.Code)
+		var resp map[string]string
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+		require.NotEmpty(t, resp["token"])
+		return resp["token"]
+	}
+	me := func(token string) map[string]interface{} {
+		t.Helper()
+		rec := doReq(http.MethodGet, "/auth/me", "", token)
+		require.Equal(t, http.StatusOK, rec.Code)
+		var resp map[string]interface{}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+		return resp
+	}
+
+	tokenA := registerAndLogin("a@example.com")
+	tokenB := registerAndLogin("b@example.com")
+
+	// New accounts start on the default avatar; trust fields are present.
+	meA := me(tokenA)
+	assert.Equal(t, "default", meA["avatar"])
+	assert.Equal(t, float64(0), meA["reputation_score"])
+	assert.Equal(t, float64(0), meA["report_count"])
+	assert.Equal(t, float64(0), meA["accuracy_rate"])
+
+	// Unauthorized: no token and a bad token both get 401.
+	assert.Equal(t, http.StatusUnauthorized,
+		doReq(http.MethodPatch, "/auth/me/avatar", `{"avatar":"redat"}`, "").Code)
+	assert.Equal(t, http.StatusUnauthorized,
+		doReq(http.MethodPatch, "/auth/me/avatar", `{"avatar":"redat"}`, "invalid.jwt.token").Code)
+
+	// Wrong method gets 405.
+	assert.Equal(t, http.StatusMethodNotAllowed,
+		doReq(http.MethodGet, "/auth/me/avatar", "", tokenA).Code)
+
+	// Allowlist validation: anything outside the presets is a friendly 400
+	// and leaves the avatar unchanged.
+	for _, body := range []string{
+		`{"avatar":"hacker"}`, `{"avatar":""}`, `{}`, `{"avatar":"https://example.com/a.png"}`,
+	} {
+		rec := doReq(http.MethodPatch, "/auth/me/avatar", body, tokenA)
+		assert.Equal(t, http.StatusBadRequest, rec.Code, "body %s", body)
+		assert.Contains(t, rec.Body.String(), "Please choose one of the available avatars.")
+	}
+	assert.Equal(t, "default", me(tokenA)["avatar"])
+
+	// Happy path: every preset is accepted and returned.
+	for _, id := range []string{
+		"default", "minibus", "redat", "sunrise", "city",
+		"star", "leaf", "wave", "bolt", "smile",
+	} {
+		rec := doReq(http.MethodPatch, "/auth/me/avatar", `{"avatar":"`+id+`"}`, tokenA)
+		require.Equal(t, http.StatusOK, rec.Code, "avatar %s", id)
+		var resp map[string]string
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+		assert.Equal(t, id, resp["avatar"])
+	}
+	assert.Equal(t, "smile", me(tokenA)["avatar"])
+
+	// Isolation: user B's avatar never changed.
+	assert.Equal(t, "default", me(tokenB)["avatar"])
 }

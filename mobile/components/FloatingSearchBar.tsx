@@ -9,6 +9,7 @@ import {
 } from "react-native";
 import { SelectedLocation } from "../services/terminalService";
 import { Colors, Radius, Shadows, Spacing, Typography } from "../theme";
+import { AvatarArt } from "./Avatar";
 import { GlassPanel } from "./GlassPanel";
 import { MinibusIcon } from "./MinibusIcon";
 
@@ -22,6 +23,11 @@ interface FloatingSearchBarProps {
   onPress: () => void;
   onClearTrip: () => void;
   onAuthPress: () => void;
+  /** Signed-in user's avatar id; shown as a small disc in the account pill. */
+  avatarId?: string | null;
+  /** Tour highlight targets (measured in App). */
+  searchTargetRef?: React.RefObject<View | null>;
+  accountTargetRef?: React.RefObject<View | null>;
 }
 
 export function FloatingSearchBar({
@@ -33,6 +39,9 @@ export function FloatingSearchBar({
   onPress,
   onClearTrip,
   onAuthPress,
+  avatarId = null,
+  searchTargetRef,
+  accountTargetRef,
 }: FloatingSearchBarProps) {
   const hasSelection = origin !== null || destination !== null;
 
@@ -62,8 +71,13 @@ export function FloatingSearchBar({
                 </Text>
               </View>
               <Pressable
+                ref={accountTargetRef}
                 accessibilityRole="button"
-                accessibilityLabel="Account"
+                accessibilityLabel={
+                  authLabel.includes("@")
+                    ? `Account, ${authLabel}`
+                    : "Account"
+                }
                 testID="auth-button"
                 onPress={onAuthPress}
                 style={({ pressed }) => [
@@ -71,6 +85,18 @@ export function FloatingSearchBar({
                   pressed && styles.pressed,
                 ]}
               >
+                {avatarId && (
+                  <AvatarArt
+                    avatarId={avatarId}
+                    size={28}
+                    initial={
+                      authLabel.includes("@")
+                        ? authLabel.trim().charAt(0).toUpperCase()
+                        : undefined
+                    }
+                    testID="auth-pill-avatar"
+                  />
+                )}
                 <Text
                   style={styles.authPillText}
                   numberOfLines={1}
@@ -82,7 +108,7 @@ export function FloatingSearchBar({
             </View>
           </View>
 
-          <View style={styles.searchRow}>
+          <View style={styles.searchRow} ref={searchTargetRef}>
             <View style={styles.searchIconCircle}>
               <View style={styles.magnifierLens} />
               <View style={styles.magnifierHandle} />
@@ -164,6 +190,7 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   brandRow: {
+    flexShrink: 1,
     flexDirection: "row",
     alignItems: "center",
     gap: Spacing.sm,
@@ -191,16 +218,20 @@ const styles = StyleSheet.create({
   },
   authPill: {
     backgroundColor: Colors.primarySoft,
-    paddingHorizontal: Spacing.md,
+    paddingHorizontal: Spacing.sm,
     minHeight: 44,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.sm,
     justifyContent: "center",
     borderRadius: Radius.pill,
     borderWidth: 1,
     borderColor: Colors.primarySoft,
-    maxWidth: 150,
+    maxWidth: 178,
     flexShrink: 1,
   },
   authPillText: {
+    flexShrink: 1,
     ...Typography.caption,
     color: Colors.accent,
     fontSize: 12,

@@ -81,7 +81,7 @@ jest.mock("expo-blur", () => {
 // artwork structure is asserted via accessibility labels, not pixels.
 jest.mock("react-native-svg", () => {
   const React = require("react");
-  const { View } = require("react-native");
+  const { View, Text } = require("react-native");
   const make = (name) => {
     const Component = ({ children, style, testID }) =>
       React.createElement(
@@ -98,13 +98,18 @@ jest.mock("react-native-svg", () => {
     default: Svg,
     Svg,
     Circle: make("Circle"),
+    Ellipse: make("Ellipse"),
     ClipPath: make("ClipPath"),
     Defs: make("Defs"),
     G: make("G"),
     LinearGradient: make("LinearGradient"),
     Path: make("Path"),
+    Polygon: make("Polygon"),
     RadialGradient: make("RadialGradient"),
     Rect: make("Rect"),
     Stop: make("Stop"),
+    // SVG <Text> carries string children, so mock it with RN Text.
+    Text: ({ children, testID }) =>
+      React.createElement(Text, { testID: testID ?? "svg-Text" }, children),
   };
 });

@@ -81,6 +81,8 @@ interface NearbyTerminalsSheetProps {
   onSelectTerminal: (terminal: NearbyTerminal) => void;
   onFocusTerminal: (terminal: NearbyTerminal) => void;
   onClearSelection: () => void;
+  /** Tour highlight target (measured in App), on the sheet header. */
+  headerTargetRef?: React.RefObject<View | null>;
   onRetryLocation: () => void;
   onOpenSettings: () => void;
   onRetryTerminals: () => void;
@@ -121,6 +123,7 @@ export function NearbyTerminalsSheet({
   onSelectTerminal,
   onFocusTerminal,
   onClearSelection,
+  headerTargetRef,
   onRetryLocation,
   onOpenSettings,
   onRetryTerminals,
@@ -603,7 +606,7 @@ export function NearbyTerminalsSheet({
           <View style={styles.handle} />
         </Pressable>
 
-        <View style={styles.headerRow}>
+        <View style={styles.headerRow} ref={headerTargetRef}>
           <View style={styles.headingWrap}>
             <Text style={styles.heading}>
               {confirmedTrip ? "Route options" : "Nearby terminals"}

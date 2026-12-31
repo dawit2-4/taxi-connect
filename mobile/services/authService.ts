@@ -5,7 +5,15 @@ export interface AuthUser {
   id: string;
   email: string;
   role: string;
+  /** Trust score fields from /auth/me; default to 0 when absent. */
+  reputation_score: number;
+  report_count: number;
+  accuracy_rate: number;
+  /** Preset avatar id from /auth/me; defaults to "default" when absent. */
+  avatar: string;
 }
+
+export const DEFAULT_AVATAR = "default";
 
 export class EmailAlreadyRegisteredError extends Error {
   constructor(
@@ -39,6 +47,13 @@ export class InvalidAuthResponseError extends Error {
   }
 }
 
+export class InvalidAvatarError extends Error {
+  constructor(message = "Please choose one of the available avatars.") {
+    super(message);
+    this.name = "InvalidAvatarError";
+  }
+}
+
 export class AuthNetworkError extends Error {
   constructor(
     message = "Could not reach the server. Check your connection and try again.",
@@ -50,6 +65,11 @@ export class AuthNetworkError extends Error {
 
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
+}
+
+/** Defensive number parse: anything but a finite number becomes 0. */
+function optionalNumber(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : 0;
 }
 
 /**
@@ -218,7 +238,63 @@ export async function getMe(
     id: record.id as string,
     email: record.email as string,
     role: record.role as string,
+    reputation_score: optionalNumber(record.reputation_score),
+    report_count: optionalNumber(record.report_count),
+    accuracy_rate: optionalNumber(record.accuracy_rate),
+    avatar: isNonEmptyString(record.avatar)
+      ? (record.avatar as string)
+      : DEFAULT_AVATAR,
   };
+}
+
+/**
+ * Update the current user's avatar preset. Returns the avatar id the
+ * server stored. Throws InvalidAvatarError on 400 (id not in the
+ * allowlist) and AuthSessionExpiredError on 401. Server error bodies are
+ * never surfaced — only friendly, typed errors.
+ */
+export async function updateAvatar(
+  token: string,
+  avatarId: string,
+  signal?: AbortSignal,
+): Promise<string> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}/auth/me/avatar`, {
+      method: "PATCH",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ avatar: avatarId }),
+      signal,
+    });
+  } catch (error) {
+    if (isNetworkError(error)) {
+      throw new AuthNetworkError();
+    }
+    throw error;
+  }
+  if (!response.ok) {
+    if (response.status === 400) {
+      throw new InvalidAvatarError();
+    }
+    if (response.status === 401) {
+      throw new AuthSessionExpiredError();
+    }
+    throw new Error(`Could not update your avatar (HTTP ${response.status}).`);
+  }
+  const data = await readJson(response);
+  if (
+    !data ||
+    typeof data !== "object" ||
+    Array.isArray(data) ||
+    !isNonEmptyString((data as Record<string, unknown>).avatar)
+  ) {
+    throw new InvalidAuthResponseError();
+  }
+  return (data as Record<string, unknown>).avatar as string;
 }
 
 /**

@@ -637,7 +637,7 @@ describe("Nearby Taxi Terminal Discovery & Automatic Location Activation", () =>
 
 describe("getTopmostSheet (Android hardware back order)", () => {
   const none = {
-    walkthroughOpen: false,
+    tourOpen: false,
     queueReportOpen: false,
     authOpen: false,
     searchOpen: false,
@@ -648,22 +648,22 @@ describe("getTopmostSheet (Android hardware back order)", () => {
     expect(getTopmostSheet(none)).toBeNull();
   });
 
-  it("closes the walkthrough before everything else", () => {
+  it("closes the onboarding tour before everything else", () => {
     expect(
       getTopmostSheet({
-        walkthroughOpen: true,
+        tourOpen: true,
         queueReportOpen: true,
         authOpen: true,
         searchOpen: true,
         terminalSelected: true,
       }),
-    ).toBe("walkthrough");
+    ).toBe("tour");
   });
 
   it("closes the queue report sheet first", () => {
     expect(
       getTopmostSheet({
-        walkthroughOpen: false,
+        tourOpen: false,
         queueReportOpen: true,
         authOpen: true,
         searchOpen: true,

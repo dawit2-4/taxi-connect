@@ -3,12 +3,14 @@ import {
   AuthSessionExpiredError,
   EmailAlreadyRegisteredError,
   InvalidAuthResponseError,
+  InvalidAvatarError,
   InvalidCredentialsError,
   buildAuthorizationHeader,
   getMe,
   getStoredAuthHeaders,
   login,
   register,
+  updateAvatar,
   validateAuthInput,
 } from "./authService";
 import { jest, describe, it, expect, beforeEach, afterEach } from "@jest/globals";
@@ -204,17 +206,65 @@ describe("login", () => {
 describe("getMe", () => {
   const profile = { id: "user-1", email: "dawit@example.com", role: "user" };
 
-  it("sends the Bearer token and returns the profile", async () => {
+  it("sends the Bearer token and returns the profile with trust/avatar defaults", async () => {
     mockFetch.mockResolvedValueOnce(createMockResponse(profile));
 
     const result = await getMe("jwt-token");
 
-    expect(result).toEqual(profile);
+    // Older servers omit the trust fields and avatar: they default to
+    // 0 / "default" instead of failing the profile load.
+    expect(result).toEqual({
+      ...profile,
+      reputation_score: 0,
+      report_count: 0,
+      accuracy_rate: 0,
+      avatar: "default",
+    });
     const [url, init] = mockFetch.mock.calls[0];
     expect(url).toBe("http://localhost:8080/auth/me");
     expect(init?.headers).toEqual(
       expect.objectContaining({ Authorization: "Bearer jwt-token" }),
     );
+  });
+
+  it("parses reputation, report count, accuracy and avatar when present", async () => {
+    mockFetch.mockResolvedValueOnce(
+      createMockResponse({
+        ...profile,
+        reputation_score: 0.85,
+        report_count: 12,
+        accuracy_rate: 0.92,
+        avatar: "redat",
+      }),
+    );
+
+    await expect(getMe("jwt-token")).resolves.toEqual({
+      ...profile,
+      reputation_score: 0.85,
+      report_count: 12,
+      accuracy_rate: 0.92,
+      avatar: "redat",
+    });
+  });
+
+  it("defaults malformed trust/avatar fields instead of trusting them", async () => {
+    mockFetch.mockResolvedValueOnce(
+      createMockResponse({
+        ...profile,
+        reputation_score: "high",
+        report_count: null,
+        accuracy_rate: Number.NaN,
+        avatar: "",
+      }),
+    );
+
+    await expect(getMe("jwt-token")).resolves.toEqual({
+      ...profile,
+      reputation_score: 0,
+      report_count: 0,
+      accuracy_rate: 0,
+      avatar: "default",
+    });
   });
 
   it("throws AuthSessionExpiredError on 401", async () => {
@@ -262,5 +312,81 @@ describe("auth headers", () => {
     (SecureStore.getItemAsync as jest.MockedFunction<typeof SecureStore.getItemAsync>).mockResolvedValue(null);
 
     await expect(getStoredAuthHeaders()).resolves.toEqual({});
+  });
+});
+
+describe("updateAvatar", () => {
+  it("PATCHes the avatar id with the Bearer token and returns the stored id", async () => {
+    mockFetch.mockResolvedValueOnce(createMockResponse({ avatar: "redat" }));
+
+    const result = await updateAvatar("jwt-token", "redat");
+
+    expect(result).toBe("redat");
+    const [url, init] = mockFetch.mock.calls[0];
+    expect(url).toBe("http://localhost:8080/auth/me/avatar");
+    expect(init?.method).toBe("PATCH");
+    expect(init?.headers).toEqual(
+      expect.objectContaining({ Authorization: "Bearer jwt-token" }),
+    );
+    expect(JSON.parse(String(init?.body))).toEqual({ avatar: "redat" });
+  });
+
+  it("throws InvalidAvatarError on 400 without surfacing the server body", async () => {
+    mockFetch.mockResolvedValueOnce(
+      createMockResponse("raw server detail", { ok: false, status: 400 }),
+    );
+
+    let caught: unknown;
+    try {
+      await updateAvatar("jwt-token", "hacker");
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(InvalidAvatarError);
+    expect((caught as Error).message).toBe(
+      "Please choose one of the available avatars.",
+    );
+  });
+
+  it("throws AuthSessionExpiredError on 401", async () => {
+    mockFetch.mockResolvedValueOnce(
+      createMockResponse("Authorization header required", {
+        ok: false,
+        status: 401,
+      }),
+    );
+
+    await expect(updateAvatar("stale-token", "redat")).rejects.toThrow(
+      AuthSessionExpiredError,
+    );
+  });
+
+  it("throws a friendly error on other failures, never the raw body", async () => {
+    mockFetch.mockResolvedValueOnce(
+      createMockResponse("pq: connection refused at db.internal", {
+        ok: false,
+        status: 500,
+      }),
+    );
+
+    await expect(updateAvatar("jwt-token", "redat")).rejects.toThrow(
+      "Could not update your avatar (HTTP 500).",
+    );
+  });
+
+  it("throws InvalidAuthResponseError when the response has no avatar", async () => {
+    mockFetch.mockResolvedValueOnce(createMockResponse({}));
+
+    await expect(updateAvatar("jwt-token", "redat")).rejects.toThrow(
+      InvalidAuthResponseError,
+    );
+  });
+
+  it("throws AuthNetworkError when fetch rejects", async () => {
+    mockFetch.mockRejectedValueOnce(new TypeError("Network request failed"));
+
+    await expect(updateAvatar("jwt-token", "redat")).rejects.toThrow(
+      AuthNetworkError,
+    );
   });
 });

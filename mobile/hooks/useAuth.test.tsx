@@ -16,6 +16,7 @@ jest.mock("../services/authService", () => {
     login: jest.fn(),
     register: jest.fn(),
     getMe: jest.fn(),
+    updateAvatar: jest.fn(),
   };
 });
 
@@ -29,6 +30,7 @@ import {
   getMe,
   login as loginRequest,
   register as registerRequest,
+  updateAvatar as updateAvatarRequest,
 } from "../services/authService";
 import {
   clearAuthToken,
@@ -39,6 +41,7 @@ import {
 const mockedGetMe = getMe as jest.MockedFunction<typeof getMe>;
 const mockedLogin = loginRequest as jest.MockedFunction<typeof loginRequest>;
 const mockedRegister = registerRequest as jest.MockedFunction<typeof registerRequest>;
+const mockedUpdateAvatar = updateAvatarRequest as jest.MockedFunction<typeof updateAvatarRequest>;
 const mockedGetAuthToken = getAuthToken as jest.MockedFunction<typeof getAuthToken>;
 const mockedSaveAuthToken = saveAuthToken as jest.MockedFunction<typeof saveAuthToken>;
 const mockedClearAuthToken = clearAuthToken as jest.MockedFunction<typeof clearAuthToken>;
@@ -47,6 +50,10 @@ const profile: AuthUser = {
   id: "user-1",
   email: "dawit@example.com",
   role: "user",
+  reputation_score: 0.85,
+  report_count: 12,
+  accuracy_rate: 0.92,
+  avatar: "default",
 };
 
 let captured: AuthContextValue | null = null;
@@ -73,6 +80,7 @@ beforeEach(() => {
   mockedClearAuthToken.mockResolvedValue(undefined);
   mockedGetMe.mockResolvedValue(profile);
   mockedLogin.mockResolvedValue("jwt-token");
+  mockedUpdateAvatar.mockImplementation(async (_token, avatarId) => avatarId);
   mockedRegister.mockResolvedValue("user-1");
 });
 
@@ -257,6 +265,97 @@ describe("useAuth login, register, logout", () => {
     });
 
     expect(captured?.sessionExpired).toBe(false);
+
+    await unmount();
+  });
+});
+
+describe("useAuth updateAvatar", () => {
+  it("updates user.avatar in state and keeps the trust fields", async () => {
+    mockedGetAuthToken.mockResolvedValue("stored-token");
+    const { unmount } = await renderProvider();
+    await waitFor(() => {
+      expect(captured?.status).toBe("authenticated");
+    });
+    expect(captured?.user?.reputation_score).toBe(0.85);
+    expect(captured?.user?.report_count).toBe(12);
+    expect(captured?.user?.accuracy_rate).toBe(0.92);
+
+    await act(async () => {
+      await captured?.updateAvatar("redat");
+    });
+
+    expect(mockedUpdateAvatar).toHaveBeenCalledWith("stored-token", "redat");
+    expect(captured?.user).toEqual({ ...profile, avatar: "redat" });
+    expect(captured?.status).toBe("authenticated");
+
+    await unmount();
+  });
+
+  it("keeps the previous avatar when the server rejects the change", async () => {
+    mockedGetAuthToken.mockResolvedValue("stored-token");
+    const { unmount } = await renderProvider();
+    await waitFor(() => {
+      expect(captured?.status).toBe("authenticated");
+    });
+
+    mockedUpdateAvatar.mockRejectedValue(
+      new Error("Please choose one of the available avatars."),
+    );
+    let caught: unknown;
+    await act(async () => {
+      try {
+        await captured?.updateAvatar("hacker");
+      } catch (error) {
+        caught = error;
+      }
+    });
+
+    expect(caught).toBeInstanceOf(Error);
+    expect(captured?.user).toEqual(profile);
+    expect(captured?.status).toBe("authenticated");
+
+    await unmount();
+  });
+
+  it("clears the session and flags expiry on a 401, then rethrows", async () => {
+    mockedGetAuthToken.mockResolvedValue("stored-token");
+    const { unmount } = await renderProvider();
+    await waitFor(() => {
+      expect(captured?.status).toBe("authenticated");
+    });
+
+    mockedUpdateAvatar.mockRejectedValue(new AuthSessionExpiredError());
+    let caught: unknown;
+    await act(async () => {
+      try {
+        await captured?.updateAvatar("redat");
+      } catch (error) {
+        caught = error;
+      }
+    });
+
+    expect(caught).toBeInstanceOf(AuthSessionExpiredError);
+    expect(mockedClearAuthToken).toHaveBeenCalledTimes(1);
+    expect(captured?.status).toBe("unauthenticated");
+    expect(captured?.user).toBeNull();
+    expect(captured?.sessionExpired).toBe(true);
+
+    await unmount();
+  });
+
+  it("rejects without calling the server when logged out", async () => {
+    const { unmount } = await renderProvider();
+    await waitFor(() => {
+      expect(captured?.status).toBe("unauthenticated");
+    });
+
+    await act(async () => {
+      await expect(captured?.updateAvatar("redat")).rejects.toThrow(
+        "Log in to change your avatar.",
+      );
+    });
+    expect(mockedUpdateAvatar).not.toHaveBeenCalled();
 
     await unmount();
   });

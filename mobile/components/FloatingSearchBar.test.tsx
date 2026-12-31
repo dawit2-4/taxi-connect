@@ -36,6 +36,31 @@ describe("FloatingSearchBar", () => {
     expect(props.onAuthPress).toHaveBeenCalledTimes(1);
   });
 
+  it("shows the avatar disc in the account pill when signed in", async () => {
+    const { getByTestId, queryByTestId } = await renderBar({
+      authLabel: "rider@example.com",
+      avatarId: "wave",
+    });
+    expect(getByTestId("auth-pill-avatar").props.accessibilityLabel).toBe(
+      "Wave avatar",
+    );
+    const loggedOut = await renderBar();
+    expect(loggedOut.queryByTestId("auth-pill-avatar")).toBeNull();
+    expect(queryByTestId("auth-pill-avatar")).toBeTruthy();
+  });
+
+  it("truncates a long email in the pill but keeps it whole for accessibility", async () => {
+    const longEmail = "a.very.long.email.address.for.testing@example-domain.com";
+    const { getByText, getByLabelText } = await renderBar({
+      authLabel: longEmail,
+    });
+    const emailText = getByText(longEmail);
+    expect(emailText.props.numberOfLines).toBe(1);
+    expect(emailText.props.ellipsizeMode).toBe("tail");
+    expect(emailText.props.style.flexShrink).toBe(1);
+    expect(getByLabelText(`Account, ${longEmail}`)).toBeTruthy();
+  });
+
   it("shows the trip summary and Clear when a trip is selected", async () => {
     const { props, getByText, getByTestId, queryByText } = await renderBar({
       origin: { id: "a", name: "Megenagna", type: "terminal", latitude: 9.02, longitude: 38.8 },
