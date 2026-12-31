@@ -56,12 +56,17 @@ export function AuthSheet({
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [focusedField, setFocusedField] = useState<"email" | "password" | null>(
+    null,
+  );
 
   if (!visible) return null;
 
   const handleClose = () => {
     // Clear any stale error so the next open starts fresh.
     setError(null);
+    setShowPassword(false);
     Keyboard.dismiss();
     onClose();
   };
@@ -213,7 +218,19 @@ export function AuthSheet({
         >
         <View style={styles.formCard}>
           <View style={styles.brandMark}>
-            <MinibusIcon size={72} />
+            <MinibusIcon size={gate ? 132 : 72} />
+            {gate && (
+              <>
+                <View style={styles.heroRoute}>
+                  <View style={styles.heroStop} />
+                  <View style={styles.heroLine} />
+                  <View style={styles.heroStop} />
+                </View>
+                <Text style={styles.heroTagline}>
+                  Addis Ababa minibus routes &amp; live queues
+                </Text>
+              </>
+            )}
           </View>
           {sessionExpired && (
             <View style={styles.noticeBanner}>
@@ -229,7 +246,12 @@ export function AuthSheet({
           <Text style={styles.fieldLabel}>EMAIL</Text>
           <TextInput
             testID="auth-email-input"
-            style={styles.input}
+            style={[
+              styles.input,
+              focusedField === "email" && styles.inputFocused,
+            ]}
+            onFocus={() => setFocusedField("email")}
+            onBlur={() => setFocusedField(null)}
             placeholder="you@example.com"
             placeholderTextColor={Colors.mutedText}
             value={email}
@@ -245,9 +267,16 @@ export function AuthSheet({
           />
 
           <Text style={styles.fieldLabel}>PASSWORD</Text>
+          <View>
           <TextInput
             testID="auth-password-input"
-            style={styles.input}
+            style={[
+              styles.input,
+              styles.passwordInput,
+              focusedField === "password" && styles.inputFocused,
+            ]}
+            onFocus={() => setFocusedField("password")}
+            onBlur={() => setFocusedField(null)}
             placeholder="Your password"
             placeholderTextColor={Colors.mutedText}
             value={password}
@@ -255,13 +284,25 @@ export function AuthSheet({
               setPassword(text);
               setError(null);
             }}
-            secureTextEntry
+            secureTextEntry={!showPassword}
             autoCapitalize="none"
             autoCorrect={false}
             autoComplete="password"
             returnKeyType="done"
             onSubmitEditing={handleSubmit}
           />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={showPassword ? "Hide password" : "Show password"}
+            testID="auth-password-visibility"
+            onPress={() => setShowPassword((shown) => !shown)}
+            style={styles.visibilityButton}
+          >
+            <Text style={styles.visibilityText}>
+              {showPassword ? "Hide" : "Show"}
+            </Text>
+          </Pressable>
+          </View>
 
           {error && (
             <Text style={styles.errorText} testID="auth-error">
@@ -390,6 +431,52 @@ const styles = StyleSheet.create({
   brandMark: {
     alignItems: "center",
     paddingVertical: Spacing.md,
+  },
+  heroRoute: {
+    flexDirection: "row",
+    alignItems: "center",
+    width: 180,
+    marginTop: Spacing.sm,
+  },
+  heroStop: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: Colors.accent,
+  },
+  heroLine: {
+    flex: 1,
+    borderTopWidth: 3,
+    borderStyle: "dashed",
+    borderColor: Colors.accent,
+    marginHorizontal: Spacing.sm,
+  },
+  heroTagline: {
+    ...Typography.body,
+    color: Colors.secondaryText,
+    textAlign: "center",
+    marginTop: Spacing.md,
+  },
+  inputFocused: {
+    borderColor: Colors.accent,
+    backgroundColor: Colors.primaryTint,
+  },
+  passwordInput: {
+    paddingRight: 76,
+  },
+  visibilityButton: {
+    position: "absolute",
+    right: Spacing.sm,
+    top: 0,
+    bottom: 0,
+    minWidth: 60,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  visibilityText: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: Colors.accent,
   },
   avatarCircle: {
     width: 64,

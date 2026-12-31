@@ -326,14 +326,20 @@ export function NearbyTerminalsSheet({
             <Pressable
               accessibilityRole="button"
               onPress={onOpenSettings}
-              style={styles.primaryAction}
+              style={({ pressed }) => [
+                styles.primaryAction,
+                pressed && styles.pressed,
+              ]}
             >
               <Text style={styles.primaryActionText}>Open settings</Text>
             </Pressable>
             <Pressable
               accessibilityRole="button"
               onPress={onRetryLocation}
-              style={styles.secondaryAction}
+              style={({ pressed }) => [
+                styles.secondaryAction,
+                pressed && styles.pressed,
+              ]}
             >
               <Text style={styles.secondaryActionText}>Check again</Text>
             </Pressable>
@@ -354,14 +360,20 @@ export function NearbyTerminalsSheet({
             <Pressable
               accessibilityRole="button"
               onPress={onRetryLocation}
-              style={styles.primaryAction}
+              style={({ pressed }) => [
+                styles.primaryAction,
+                pressed && styles.pressed,
+              ]}
             >
               <Text style={styles.primaryActionText}>Allow location</Text>
             </Pressable>
             <Pressable
               accessibilityRole="button"
               onPress={onOpenSettings}
-              style={styles.secondaryAction}
+              style={({ pressed }) => [
+                styles.secondaryAction,
+                pressed && styles.pressed,
+              ]}
             >
               <Text style={styles.secondaryActionText}>Open settings</Text>
             </Pressable>
@@ -389,14 +401,20 @@ export function NearbyTerminalsSheet({
             <Pressable
               accessibilityRole="button"
               onPress={onRetryLocation}
-              style={styles.primaryAction}
+              style={({ pressed }) => [
+                styles.primaryAction,
+                pressed && styles.pressed,
+              ]}
             >
               <Text style={styles.primaryActionText}>Turn on location</Text>
             </Pressable>
             <Pressable
               accessibilityRole="button"
               onPress={onOpenSettings}
-              style={styles.secondaryAction}
+              style={({ pressed }) => [
+                styles.secondaryAction,
+                pressed && styles.pressed,
+              ]}
             >
               <Text style={styles.secondaryActionText}>Open settings</Text>
             </Pressable>
@@ -416,7 +434,10 @@ export function NearbyTerminalsSheet({
           <Pressable
             accessibilityRole="button"
             onPress={onRetryLocation}
-            style={styles.primaryAction}
+            style={({ pressed }) => [
+                styles.primaryAction,
+                pressed && styles.pressed,
+              ]}
           >
             <Text style={styles.primaryActionText}>Try again</Text>
           </Pressable>
@@ -455,7 +476,10 @@ export function NearbyTerminalsSheet({
             <Pressable
               accessibilityRole="button"
               onPress={onRetryTerminals}
-              style={styles.primaryAction}
+              style={({ pressed }) => [
+                styles.primaryAction,
+                pressed && styles.pressed,
+              ]}
             >
               <Text style={styles.primaryActionText}>Retry</Text>
             </Pressable>
@@ -467,6 +491,7 @@ export function NearbyTerminalsSheet({
     if (hasFetched && !terminalsLoading && terminals.length === 0) {
       return (
         <View style={styles.stateBox}>
+          <MinibusIcon size={64} />
           <Text style={styles.stateTitle}>No nearby terminals found</Text>
           <Text style={styles.stateBody}>
             No taxi terminals were found within {radiusMeters / 1000} km of your
@@ -477,7 +502,10 @@ export function NearbyTerminalsSheet({
               <Pressable
                 accessibilityRole="button"
                 onPress={() => onChangeRadius(5000)}
-                style={styles.primaryAction}
+                style={({ pressed }) => [
+                styles.primaryAction,
+                pressed && styles.pressed,
+              ]}
               >
                 <Text style={styles.primaryActionText}>Search 5 km</Text>
               </Pressable>
@@ -485,7 +513,10 @@ export function NearbyTerminalsSheet({
             <Pressable
               accessibilityRole="button"
               onPress={onRetryTerminals}
-              style={styles.secondaryAction}
+              style={({ pressed }) => [
+                styles.secondaryAction,
+                pressed && styles.pressed,
+              ]}
             >
               <Text style={styles.secondaryActionText}>Retry</Text>
             </Pressable>
@@ -547,9 +578,11 @@ export function NearbyTerminalsSheet({
                 </Text>
                 <Text style={styles.rowSubtitle}>Taxi terminal</Text>
               </View>
-              <Text style={styles.distanceText}>
-                {formatDistance(item.distanceMeters)}
-              </Text>
+              <View style={styles.distancePill}>
+                <Text style={styles.distanceText}>
+                  {formatDistance(item.distanceMeters)}
+                </Text>
+              </View>
             </Pressable>
           );
         }}
@@ -593,10 +626,12 @@ export function NearbyTerminalsSheet({
                   <Pressable
                     key={radius}
                     accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
                     onPress={() => onChangeRadius(radius)}
-                    style={[
+                    style={({ pressed }) => [
                       styles.radiusPill,
                       active && styles.radiusPillActive,
+                      pressed && styles.pressed,
                     ]}
                   >
                     <Text
@@ -707,7 +742,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   dragArea: {
-    paddingHorizontal: Spacing.xl,
+    paddingHorizontal: Spacing.lg,
     paddingBottom: Spacing.sm,
   },
   handleHitbox: {
@@ -733,7 +768,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   heading: {
-    fontSize: 19,
+    fontSize: 17,
     fontWeight: "600",
     color: Colors.primaryText,
   },
@@ -752,7 +787,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   radiusPill: {
-    paddingHorizontal: 14,
+    paddingHorizontal: 10,
     minHeight: 44,
     justifyContent: "center",
     borderRadius: Radius.pill,
@@ -799,6 +834,17 @@ const styles = StyleSheet.create({
   },
   terminalRowPressed: {
     opacity: 0.9,
+    transform: [{ scale: 0.98 }],
+  },
+  pressed: {
+    opacity: 0.85,
+    transform: [{ scale: 0.97 }],
+  },
+  distancePill: {
+    backgroundColor: Colors.primarySoft,
+    borderRadius: Radius.pill,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 6,
   },
   rowIcon: {
     width: 52,
@@ -828,7 +874,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   distanceText: {
-    fontSize: 15,
+    fontSize: 13,
     fontWeight: "700",
     color: Colors.accent,
   },
