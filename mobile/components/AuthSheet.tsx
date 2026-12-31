@@ -14,7 +14,7 @@ import {
 } from "react-native";
 import { useAuth } from "../hooks/useAuth";
 import { validateAuthInput } from "../services/authService";
-import { Colors, Radius, Shadows, Spacing, Typography } from "../theme";
+import { Colors, Radius, Shadows, Spacing, Typography, Pressed } from "../theme";
 import { GlassPanel } from "./GlassPanel";
 import { MinibusIcon } from "./MinibusIcon";
 
@@ -137,7 +137,7 @@ export function AuthSheet({
             accessibilityLabel="Close account"
             testID="auth-close-button"
             onPress={handleClose}
-            style={styles.backButton}
+            style={({ pressed }) => [styles.backButton, pressed && Pressed]}
           >
             <Text style={styles.backButtonText}>←</Text>
           </Pressable>
@@ -296,7 +296,7 @@ export function AuthSheet({
             accessibilityLabel={showPassword ? "Hide password" : "Show password"}
             testID="auth-password-visibility"
             onPress={() => setShowPassword((shown) => !shown)}
-            style={styles.visibilityButton}
+            style={({ pressed }) => [styles.visibilityButton, pressed && Pressed]}
           >
             <Text style={styles.visibilityText}>
               {showPassword ? "Hide" : "Show"}
@@ -334,7 +334,7 @@ export function AuthSheet({
             accessibilityRole="button"
             testID="auth-mode-toggle"
             onPress={handleToggleMode}
-            style={styles.toggleButton}
+            style={({ pressed }) => [styles.toggleButton, pressed && Pressed]}
           >
             <Text style={styles.toggleText}>
               {mode === "login"

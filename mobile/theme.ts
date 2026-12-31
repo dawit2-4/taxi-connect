@@ -16,6 +16,7 @@ export const Colors = {
   glass: "rgba(14, 20, 18, 0.76)",
   glassOpaque: "rgba(14, 20, 18, 0.94)",
   glassBorder: "rgba(255, 255, 255, 0.14)",
+  glassHighlight: "rgba(255, 255, 255, 0.24)",
 
   // Typography
   primaryText: "#F4F7F5",
@@ -69,10 +70,10 @@ export const Spacing = {
 };
 
 export const Radius = {
-  sm: 10,
-  md: 18,
-  lg: 24,
-  xl: 30,
+  sm: 14,
+  md: 20,
+  lg: 28,
+  xl: 32,
   sheet: 36,
   pill: 999,
 };
@@ -80,10 +81,10 @@ export const Radius = {
 export const Shadows = {
   card: {
     shadowColor: "#000000",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.35,
-    shadowRadius: 12,
-    elevation: 4,
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.32,
+    shadowRadius: 20,
+    elevation: 6,
   },
   sheet: {
     shadowColor: "#000000",
@@ -101,6 +102,9 @@ export const Typography = {
   body: { fontSize: 14, fontWeight: "400" as const },
   caption: { fontSize: 12, fontWeight: "500" as const },
   // Large light-weight numerals for wait/travel times in the redesign.
-  displayNumber: { fontSize: 40, fontWeight: "300" as const, letterSpacing: -0.5 },
-  mediumNumber: { fontSize: 28, fontWeight: "300" as const, letterSpacing: -0.4 },
+  displayNumber: { fontSize: 44, fontWeight: "300" as const, letterSpacing: -1, fontVariant: ["tabular-nums" as const] },
+  mediumNumber: { fontSize: 30, fontWeight: "300" as const, letterSpacing: -0.6, fontVariant: ["tabular-nums" as const] },
 };
+
+// Shared press feedback for every tappable surface.
+export const Pressed = { opacity: 0.75, transform: [{ scale: 0.97 }] };

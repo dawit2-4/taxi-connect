@@ -80,6 +80,7 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     borderWidth: 1,
     borderColor: Colors.glassBorder,
+    borderTopColor: Colors.glassHighlight,
     backgroundColor: Colors.glass,
   },
   tint: {

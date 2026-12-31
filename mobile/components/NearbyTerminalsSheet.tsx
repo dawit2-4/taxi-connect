@@ -24,7 +24,7 @@ import {
   Terminal,
 } from "../services/terminalService";
 import { QueueEstimate } from "../services/queueService";
-import { Colors, Radius, Shadows, Spacing, Typography } from "../theme";
+import { Colors, Radius, Shadows, Spacing, Typography, Pressed } from "../theme";
 import { QueueCorridor } from "./QueueEstimateCard";
 import { formatDistance } from "../utils/geo";
 import { GlassPanel } from "./GlassPanel";
@@ -598,7 +598,7 @@ export function NearbyTerminalsSheet({
           accessibilityRole="button"
           accessibilityLabel="Toggle nearby terminals sheet"
           onPress={toggleExpand}
-          style={styles.handleHitbox}
+          style={({ pressed }) => [styles.handleHitbox, pressed && Pressed]}
         >
           <View style={styles.handle} />
         </Pressable>
@@ -660,7 +660,7 @@ export function NearbyTerminalsSheet({
                   accessibilityRole="button"
                   testID="edit-trip-button"
                   onPress={onEditTrip}
-                  style={styles.tripEditButton}
+                  style={({ pressed }) => [styles.tripEditButton, pressed && Pressed]}
                 >
                   <Text style={styles.tripEditText}>Modify</Text>
                 </Pressable>
@@ -668,7 +668,7 @@ export function NearbyTerminalsSheet({
                   accessibilityRole="button"
                   testID="trip-clear-button"
                   onPress={onClearTrip}
-                  style={styles.tripClearButton}
+                  style={({ pressed }) => [styles.tripClearButton, pressed && Pressed]}
                 >
                   <Text style={styles.tripClearText}>Clear</Text>
                 </Pressable>
