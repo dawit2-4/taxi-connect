@@ -1,13 +1,6 @@
 import React from "react";
 import { View } from "react-native";
-import Svg, {
-  Circle,
-  Defs,
-  LinearGradient,
-  Path,
-  Rect,
-  Stop,
-} from "react-native-svg";
+import Svg, { Circle, Path, Rect } from "react-native-svg";
 import { Colors } from "../theme";
 
 // Side-view Addis Ababa minibus (white upper body, blue lower body), drawn
@@ -24,51 +17,34 @@ export function MinibusIcon({ size = 28 }: { size?: number }) {
       style={{ width: size, height }}
     >
       <Svg width={size} height={height} viewBox="0 0 88 52">
-        <Defs>
-          <LinearGradient id="minibusBlue" x1="0" y1="0" x2="0" y2="1">
-            <Stop offset="0" stopColor={Colors.minibusBlueLight} />
-            <Stop offset="1" stopColor={Colors.minibusBlueDark} />
-          </LinearGradient>
-        </Defs>
-        {/* Body: white upper, blue lower, sloped front (right). */}
+        {/* Roof rack. */}
+        <Path d="M16 3 H42 M20 3 V7 M38 3 V7" fill="none" stroke={Colors.mutedText} strokeWidth={1.8} strokeLinecap="round" />
+        {/* Body: white upper, blue lower, sloped windscreen and short nose. */}
         <Path
-          d="M6 44 L6 14 Q6 6 14 6 L62 6 Q72 6 78 16 L83 26 Q85 30 85 34 L85 40 Q85 44 81 44 L74 44 A9 9 0 0 0 56 44 L32 44 A9 9 0 0 0 14 44 Z"
+          d="M5 42 V13 Q5 6 12 6 H58 Q64 6 68 11 L77 24 Q84 25 85 30 Q86 32 86 36 V42 Q86 44 84 44 H74 A9 9 0 0 0 56 44 H32 A9 9 0 0 0 14 44 H7 Q5 44 5 42 Z"
           fill={Colors.minibusWhite}
         />
         <Path
-          d="M6 30 L85 30 L85 40 Q85 44 81 44 L74 44 A9 9 0 0 0 56 44 L32 44 A9 9 0 0 0 14 44 L6 44 Z"
-          fill="url(#minibusBlue)"
+          d="M5 28 H81 Q86 31 86 36 V42 Q86 44 84 44 H74 A9 9 0 0 0 56 44 H32 A9 9 0 0 0 14 44 H7 Q5 44 5 42 Z"
+          fill={Colors.minibusBlue}
         />
-        {/* Window band with dividers + reflection. */}
-        <Rect x="11" y="11" width="13" height="13" rx="3" fill={Colors.minibusWindow} />
-        <Rect x="27" y="11" width="13" height="13" rx="3" fill={Colors.minibusWindow} />
-        <Rect x="43" y="11" width="15" height="13" rx="3" fill={Colors.minibusWindow} />
-        <Path
-          d="M61 11 L70 11 Q76 11 79 18 L80 24 L61 24 Z"
-          fill={Colors.minibusWindow}
-        />
-        <Path
-          d="M14 24 L22 11 L26 11 L18 24 Z M46 24 L54 11 L57 11 L49 24 Z"
-          fill={Colors.minibusWindowReflection}
-        />
-        {/* Sliding-door outline + headlight. */}
-        <Rect
-          x="42"
-          y="27"
-          width="17"
-          height="16"
-          rx="2"
-          fill="none"
-          stroke={Colors.minibusWhite}
-          strokeOpacity={0.55}
-          strokeWidth={1.4}
-        />
-        <Circle cx="80" cy="35" r="2.6" fill={Colors.headlight} />
+        <Path d="M5 27 H80 L83 29 H5 Z" fill={Colors.accent} />
+        {/* Windows. */}
+        <Rect x="10" y="11" width="13" height="12" rx="3" fill={Colors.minibusWindow} />
+        <Rect x="26" y="11" width="13" height="12" rx="3" fill={Colors.minibusWindow} />
+        <Rect x="42" y="11" width="14" height="12" rx="3" fill={Colors.minibusWindow} />
+        <Path d="M59 11 H63 Q66 11 68 14 L74 23 H59 Z" fill={Colors.minibusWindow} />
+        <Path d="M13 23 L20 11 H23 L16 23 Z M45 23 L52 11 H55 L48 23 Z" fill={Colors.minibusWindowReflection} />
+        {/* Door seam, headlight. */}
+        <Path d="M42 30 V42 M58 30 V38" stroke={Colors.minibusBlueDark} strokeWidth={1.4} />
+        <Circle cx="82" cy="34" r="2.6" fill={Colors.headlight} />
         {/* Wheels with hubcaps. */}
         <Circle cx="23" cy="44" r="7.5" fill={Colors.tireBlack} />
-        <Circle cx="23" cy="44" r="3.4" fill={Colors.hubcap} />
+        <Circle cx="23" cy="44" r="3.8" fill={Colors.hubcap} />
+        <Circle cx="23" cy="44" r="1.3" fill={Colors.minibusBlue} />
         <Circle cx="65" cy="44" r="7.5" fill={Colors.tireBlack} />
-        <Circle cx="65" cy="44" r="3.4" fill={Colors.hubcap} />
+        <Circle cx="65" cy="44" r="3.8" fill={Colors.hubcap} />
+        <Circle cx="65" cy="44" r="1.3" fill={Colors.minibusBlue} />
       </Svg>
     </View>
   );

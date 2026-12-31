@@ -84,7 +84,8 @@ export function FloatingSearchBar({
 
           <View style={styles.searchRow}>
             <View style={styles.searchIconCircle}>
-              <Text style={styles.searchIconText}>⌕</Text>
+              <View style={styles.magnifierLens} />
+              <View style={styles.magnifierHandle} />
             </View>
             <Text
               style={[
@@ -197,6 +198,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Colors.primarySoft,
     maxWidth: 150,
+    flexShrink: 1,
   },
   authPillText: {
     ...Typography.caption,
@@ -225,11 +227,24 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  searchIconText: {
-    color: Colors.accent,
-    fontSize: 17,
-    fontWeight: "700",
-    lineHeight: 20,
+  magnifierLens: {
+    width: 13,
+    height: 13,
+    borderRadius: 7,
+    borderWidth: 2,
+    borderColor: Colors.accent,
+    marginRight: 3,
+    marginBottom: 3,
+  },
+  magnifierHandle: {
+    position: "absolute",
+    width: 7,
+    height: 2,
+    borderRadius: 1,
+    backgroundColor: Colors.accent,
+    left: 20,
+    top: 22,
+    transform: [{ rotate: "45deg" }],
   },
   placeholderText: {
     flex: 1,

@@ -11,10 +11,7 @@ import {
 } from "react-native";
 import Svg, {
   Circle,
-  ClipPath,
   Defs,
-  G,
-  LinearGradient,
   Path,
   RadialGradient,
   Rect,
@@ -27,8 +24,9 @@ import { Colors, Spacing } from "../theme";
  * dotted lime route line, the redat (conductor) peeking out of the
  * sliding-door window in profile — facing the direction of travel — and
  * beckoning riders in. It brakes to center, headlight glows, and the
- * wordmark rises. Artwork is SVG (react-native-svg, approved by Dawit
- * 2026-12-30) matching the approved preview; motion is RN Animated.
+ * wordmark rises. Artwork is SVG (react-native-svg) matching the redrawn
+ * preview of 2026-12-31; motion is RN Animated. The full version plays on
+ * a cold start and a shorter `brief` one when the app is reopened.
  *
  * Contract: this overlay must NEVER trap the user. It finishes on its own
  * (<= ~2.6s), on tap, or via a hard safety timeout, and the app renders
@@ -40,6 +38,8 @@ interface SplashAnimationProps {
   onFinish: () => void;
   /** Test override; when undefined the system reduce-motion setting wins. */
   reducedMotion?: boolean;
+  /** Shorter version, used when the app returns from the background. */
+  brief?: boolean;
 }
 
 const SAFETY_TIMEOUT_MS = 3200;
@@ -48,6 +48,7 @@ const REDUCED_MOTION_HOLD_MS = 900;
 export function SplashAnimation({
   onFinish,
   reducedMotion,
+  brief = false,
 }: SplashAnimationProps) {
   const { width: windowWidth } = useWindowDimensions();
   const [systemReduceMotion, setSystemReduceMotion] = useState<
@@ -68,6 +69,7 @@ export function SplashAnimation({
   const [busY] = useState(() => new Animated.Value(0));
   const [wheelSpin] = useState(() => new Animated.Value(0));
   const [armWave] = useState(() => new Animated.Value(0));
+  const [redatRise] = useState(() => new Animated.Value(0));
   const [glowOpacity] = useState(() => new Animated.Value(0));
   const [wordmarkOpacity] = useState(() => new Animated.Value(0));
   const [wordmarkY] = useState(() => new Animated.Value(16));
@@ -112,6 +114,7 @@ export function SplashAnimation({
       routeOpacity.setValue(1);
       busX.setValue(0);
       busY.setValue(0);
+      redatRise.setValue(1);
       glowOpacity.setValue(1);
       wordmarkOpacity.setValue(1);
       wordmarkY.setValue(0);
@@ -155,21 +158,27 @@ export function SplashAnimation({
       sequence = Animated.sequence([
         Animated.timing(routeOpacity, {
           toValue: 1,
-          duration: 300,
+          duration: brief ? 150 : 300,
           easing: Easing.out(Easing.quad),
           useNativeDriver: true,
         }),
         Animated.parallel([
           Animated.timing(busX, {
             toValue: 0,
-            duration: 1050,
+            duration: brief ? 650 : 1050,
             easing: Easing.out(Easing.cubic),
             useNativeDriver: true,
           }),
           Animated.timing(wheelSpin, {
             toValue: 1,
-            duration: 1050,
+            duration: brief ? 650 : 1050,
             easing: Easing.out(Easing.cubic),
+            useNativeDriver: true,
+          }),
+          Animated.timing(redatRise, {
+            toValue: 1,
+            duration: brief ? 450 : 700,
+            easing: Easing.out(Easing.back(1.4)),
             useNativeDriver: true,
           }),
         ]),
@@ -207,7 +216,7 @@ export function SplashAnimation({
             useNativeDriver: true,
           }),
         ]),
-        Animated.delay(600),
+        Animated.delay(brief ? 250 : 600),
       ]);
 
       bounce.start();
@@ -252,6 +261,8 @@ export function SplashAnimation({
     busY,
     wheelSpin,
     armWave,
+    redatRise,
+    brief,
     glowOpacity,
     wordmarkOpacity,
     wordmarkY,
@@ -262,9 +273,8 @@ export function SplashAnimation({
     inputRange: [0, 1],
     outputRange: ["0deg", "720deg"],
   });
-  // The minibus is the hero, filling most of the width like the preview
-  // (240pt artwork scaled up on wider phones).
-  const busScale = Math.min(1.4, Math.max(1, (windowWidth - 32) / 240));
+  // The minibus is the hero, filling most of the width like the preview.
+  const busWidth = Math.min(380, Math.max(240, windowWidth - 32));
   const armRotate = armWave.interpolate({
     inputRange: [0, 1],
     outputRange: ["-14deg", "18deg"],
@@ -278,21 +288,19 @@ export function SplashAnimation({
       onPress={finish}
       style={styles.overlay}
     >
+      <MapBackdrop />
       <View style={styles.scene}>
         <Animated.View
           style={[
             styles.busWrap,
             {
-              height: 152 * busScale,
-              transform: [
-                { translateX: busX },
-                { translateY: busY },
-                { scale: busScale },
-              ],
+              transform: [{ translateX: busX }, { translateY: busY }],
             },
           ]}
         >
           <MinibusWithRedat
+            width={busWidth}
+            redatRise={redatRise}
             wheelRotate={wheelRotate}
             armRotate={armRotate}
             glowOpacity={glowOpacity}
@@ -323,7 +331,9 @@ export function SplashAnimation({
             },
           ]}
         >
-          <Text style={styles.wordmark}>Taxi Connect</Text>
+          <Text style={styles.wordmark}>
+            Taxi <Text style={styles.wordmarkAccent}>Connect</Text>
+          </Text>
           <Text style={styles.tagline}>
             Addis Ababa minibus routes &amp; live queues
           </Text>
@@ -354,151 +364,240 @@ export function SplashAnimation({
   );
 }
 
+/** Faint road grid behind the scene, matching the preview's dark map. */
+function MapBackdrop() {
+  return (
+    <View style={StyleSheet.absoluteFill} pointerEvents="none">
+      <Svg
+        width="100%"
+        height="100%"
+        viewBox="0 0 360 740"
+        preserveAspectRatio="xMidYMid slice"
+      >
+        <Path
+          d="M-30 120 C90 90 210 150 400 96 M-30 300 C110 268 240 330 400 282 M-30 520 C120 486 250 548 400 500 M-30 672 C130 640 260 696 400 652 M64 -30 C84 180 40 460 78 770 M196 -30 C176 200 226 470 190 770 M312 -30 C292 190 338 480 306 770"
+          fill="none"
+          stroke={Colors.surfaceSubtle}
+          strokeWidth={7}
+          strokeLinecap="round"
+        />
+        <Path
+          d="M-20 210 C120 176 250 232 390 188 M130 -20 C116 230 158 500 128 760 M-20 612 C130 578 260 632 390 592"
+          fill="none"
+          stroke={Colors.primaryTint}
+          strokeWidth={2}
+          strokeLinecap="round"
+        />
+      </Svg>
+    </View>
+  );
+}
+
+// Artwork coordinate system shared by every minibus layer.
+const ART_WIDTH = 340;
+const ART_HEIGHT = 178;
+const ART_VIEW_BOX = `0 0 ${ART_WIDTH} ${ART_HEIGHT}`;
+/** The redat is hidden below this line (the window sill). */
+const SILL_Y = 91;
+
 /**
- * Side-view minibus (240x152pt, SVG viewBox 480x304) with the redat
- * leaning out of the open sliding-door window. His head is in profile
- * facing right — the direction of travel — mouth open calling, one hand
- * gripping the door frame, the other beckoning. Wheels and the beckoning
- * arm are animated overlays so they can rotate independently.
+ * Side-view minibus with the redat leaning out of the sliding-door window,
+ * facing the direction of travel. The redat, his beckoning arm and the
+ * wheels are separate layers so each can move on its own.
  */
 function MinibusWithRedat({
+  width,
+  redatRise,
   wheelRotate,
   armRotate,
   glowOpacity,
 }: {
+  width: number;
+  redatRise: Animated.Value;
   wheelRotate: Animated.AnimatedInterpolation<string>;
   armRotate: Animated.AnimatedInterpolation<string>;
   glowOpacity: Animated.Value;
 }) {
+  const unit = width / ART_WIDTH;
+  const height = ART_HEIGHT * unit;
+  const redatY = redatRise.interpolate({
+    inputRange: [0, 1],
+    outputRange: [22 * unit, 0],
+  });
+
   return (
     <View
       accessible
       accessibilityRole="image"
       accessibilityLabel="Minibus with the redat calling passengers"
-      style={styles.bus}
+      style={{ width, height }}
     >
-      <Svg width={240} height={152} viewBox="0 0 480 304">
-        <Defs>
-          <LinearGradient id="busWhite" x1="0" y1="0" x2="0" y2="1">
-            <Stop offset="0" stopColor={Colors.minibusWhite} />
-            <Stop offset="1" stopColor={Colors.hubcap} />
-          </LinearGradient>
-          <LinearGradient id="busBlue" x1="0" y1="0" x2="0" y2="1">
-            <Stop offset="0" stopColor={Colors.minibusBlueLight} />
-            <Stop offset="0.35" stopColor={Colors.minibusBlue} />
-            <Stop offset="1" stopColor={Colors.minibusBlueDark} />
-          </LinearGradient>
-          <LinearGradient id="busWindow" x1="0" y1="0" x2="1" y2="1">
-            <Stop offset="0" stopColor={Colors.minibusWindow} />
-            <Stop offset="1" stopColor={Colors.background} />
-          </LinearGradient>
-          <ClipPath id="windowClip">
-            <Rect x="30" y="72" width="62" height="72" rx="13" />
-            <Rect x="104" y="72" width="62" height="72" rx="13" />
-            <Path d="M356 72 L408 72 Q434 72 446 104 L454 144 L356 144 Z" />
-          </ClipPath>
-        </Defs>
-
-        {/* Body with wheel-arch cutouts (white upper). */}
+      <Svg width={width} height={height} viewBox={ART_VIEW_BOX}>
+        {/* Ground shadow and roof rack. */}
         <Path
-          d="M10 258 L10 104 Q10 54 62 54 L386 54 Q428 54 452 104 L466 150 Q472 168 472 192 L472 232 Q472 258 446 258 L434 258 A52 52 0 0 0 330 258 L150 258 A52 52 0 0 0 46 258 L24 258 Q10 258 10 244 Z"
-          fill="url(#busWhite)"
+          d="M26 165 Q26 157 168 157 Q310 157 310 165 Q310 173 168 173 Q26 173 26 165 Z"
+          fill={Colors.tireBlack}
+          opacity={0.6}
         />
-        {/* Blue lower body. */}
         <Path
-          d="M10 168 L472 168 L472 232 Q472 258 446 258 L434 258 A52 52 0 0 0 330 258 L150 258 A52 52 0 0 0 46 258 L24 258 Q10 258 10 244 Z"
-          fill="url(#busBlue)"
-        />
-        {/* Dividing stripe. */}
-        <Rect x="10" y="162" width="462" height="7" fill={Colors.minibusBlueDark} opacity={0.55} />
-
-        {/* Tinted windows with diagonal reflection. */}
-        <G clipPath="url(#windowClip)">
-          <Rect x="24" y="66" width="436" height="84" fill="url(#busWindow)" />
-          <Path
-            d="M44 150 L96 66 L118 66 L66 150 Z M372 150 L424 66 L442 66 L390 150 Z"
-            fill={Colors.minibusWindowReflection}
-          />
-        </G>
-
-        {/* Open sliding-door window (dark opening the redat leans from). */}
-        <Rect x="178" y="72" width="104" height="72" rx="13" fill={Colors.background} />
-        <Rect
-          x="178"
-          y="72"
-          width="104"
-          height="72"
-          rx="13"
+          d="M58 25 H142 M66 25 V34 M100 25 V34 M134 25 V34"
           fill="none"
-          stroke={Colors.minibusBlue}
-          strokeWidth={4}
-        />
-        {/* Sliding-door outline on the blue lower body. */}
-        <Rect
-          x="178"
-          y="174"
-          width="104"
-          height="80"
-          rx="10"
-          fill="none"
-          stroke={Colors.minibusWhite}
-          strokeOpacity={0.55}
-          strokeWidth={3.5}
-        />
-
-        {/* Headlight. */}
-        <Circle cx="452" cy="196" r="13" fill={Colors.headlight} />
-        <Circle cx="452" cy="196" r="13" fill="none" stroke={Colors.warning} strokeWidth={3} />
-
-        {/* Redat torso (striped shirt) leaning out of the doorway. */}
-        <G transform="rotate(7 215 190)">
-          <Path
-            d="M182 252 L186 168 Q188 146 212 144 L238 144 Q260 146 262 170 L264 252 Z"
-            fill={Colors.redatShirt}
-          />
-          <Rect x="184" y="172" width="80" height="13" fill={Colors.minibusWhite} />
-          <Rect x="184" y="198" width="80" height="13" fill={Colors.minibusWhite} />
-          <Rect x="184" y="224" width="80" height="13" fill={Colors.minibusWhite} />
-        </G>
-        {/* Grip arm up-back to the door frame, hand on the frame. */}
-        <Path
-          d="M200 158 Q168 128 176 96"
-          fill="none"
-          stroke={Colors.redatSkin}
-          strokeWidth={19}
+          stroke={Colors.minibusWindow}
+          strokeWidth={3}
           strokeLinecap="round"
         />
-        <Circle cx="177" cy="92" r="13" fill={Colors.redatSkin} />
 
-        {/* Profile head facing right (direction of travel), mouth open. */}
+        {/* Body: white upper, blue lower, lime dividing stripe. */}
+        <Path d="M34 132 V54 Q34 34 56 33 H206 Q225 33 237 47 L268 83 Q293 87 299 101 Q302 108 302 118 V132 Q302 138 296 138 H272 A32 32 0 0 0 208 138 H116 A32 32 0 0 0 52 138 H40 Q34 138 34 132 Z" fill={Colors.minibusWhite} />
         <Path
-          d="M222 128 Q214 84 238 58 Q262 34 292 44 Q316 52 320 78 L332 96 Q336 102 328 106 L322 108 Q326 116 320 122 Q326 130 318 136 Q306 152 282 154 L252 154 Q228 152 222 128 Z"
-          fill={Colors.redatSkin}
+          d="M34 92 H298 Q302 105 302 118 V132 Q302 138 296 138 H272 A32 32 0 0 0 208 138 H116 A32 32 0 0 0 52 138 H40 Q34 138 34 132 Z"
+          fill={Colors.minibusBlue}
         />
-        {/* Open calling mouth. */}
         <Path
-          d="M306 118 Q320 120 319 130 Q318 141 305 140 Q299 129 306 118 Z"
-          fill={Colors.redatHair}
+          d="M34 124 H55 Q53 130 52 138 H40 Q34 138 34 132 Z M113 124 H211 Q209 130 208 138 H116 Q115 130 113 124 Z M269 124 H302 V132 Q302 138 296 138 H272 Q271 130 269 124 Z"
+          fill={Colors.minibusBlueDark}
+          opacity={0.6}
         />
-        {/* Hair cap. */}
+        <Path d="M34 90 H275 L289 95 H34 Z" fill={Colors.accent} />
         <Path
-          d="M220 104 Q214 58 244 40 Q276 22 306 40 Q322 50 324 72 Q300 54 272 56 Q238 58 228 92 Q224 104 220 104 Z"
-          fill={Colors.redatHair}
-        />
-        {/* Eye + ear. */}
-        <Circle cx="298" cy="88" r="5" fill={Colors.redatHair} />
-        <Path
-          d="M252 92 Q242 94 243 106 Q244 118 254 119"
+          d="M52 138 A32 32 0 0 1 116 138 M208 138 A32 32 0 0 1 272 138"
           fill="none"
-          stroke={Colors.redatHair}
-          strokeWidth={4}
+          stroke={Colors.tireBlack}
+          strokeWidth={5}
           strokeLinecap="round"
         />
+
+        {/* Windows with rubber seals and reflections. */}
+        <Path
+          d="M53 44 H84 Q92 44 92 52 V76 Q92 84 84 84 H53 Q45 84 45 76 V52 Q45 44 53 44 Z M106 44 H136 Q144 44 144 52 V76 Q144 84 136 84 H106 Q98 84 98 76 V52 Q98 44 106 44 Z M214 44 H222 Q229 44 234 50 L260 80 Q263 84 258 84 H214 Q210 84 210 80 V48 Q210 44 214 44 Z"
+          fill={Colors.minibusWindow}
+          stroke={Colors.tireBlack}
+          strokeWidth={2.5}
+        />
+        <Path
+          d="M58 83 L81 45 H90 L67 83 Z M112 83 L135 45 H141 L118 83 Z M222 83 L237 58 L244 66 L232 83 Z"
+          fill={Colors.minibusWindowReflection}
+          opacity={0.45}
+        />
+
+        {/* Destination board. */}
+        <Rect x="216" y="70" width="30" height="11" rx="2.5" fill={Colors.minibusWhite} />
+        <Path d="M220 74 H238" stroke={Colors.minibusBlue} strokeWidth={2.4} strokeLinecap="round" />
+        <Path d="M220 78 H231" stroke={Colors.mutedText} strokeWidth={2} strokeLinecap="round" />
+
+        {/* Door seams and handles. */}
+        <Path
+          d="M148 134 V46 Q148 40 154 40 H200 Q206 40 206 46 V134 M208 106 V46 Q208 40 214 40 H223 Q232 40 238 48 L266 81 V108"
+          fill="none"
+          stroke={Colors.tireBlack}
+          strokeOpacity={0.28}
+          strokeWidth={1.8}
+        />
+        <Rect x="153" y="103" width="14" height="4.5" rx="2.25" fill={Colors.tireBlack} />
+        <Rect x="212" y="101" width="13" height="4.5" rx="2.25" fill={Colors.tireBlack} />
+
+        {/* Open sliding-door window. */}
+        <Rect
+          x="150"
+          y="43"
+          width="54"
+          height="47"
+          rx="8"
+          fill={Colors.background}
+          stroke={Colors.tireBlack}
+          strokeWidth={3}
+        />
+
+        {/* Mirror, tail light, headlight, grille and bumpers. */}
+        <Path
+          d="M258 82 Q268 80 271 70"
+          fill="none"
+          stroke={Colors.tireBlack}
+          strokeWidth={3}
+          strokeLinecap="round"
+        />
+        <Rect x="265" y="55" width="12" height="20" rx="5" fill={Colors.tireBlack} />
+        <Rect x="268" y="58" width="6" height="14" rx="3" fill={Colors.minibusWindow} />
+        <Rect x="34" y="96" width="7" height="20" rx="3" fill={Colors.error} />
+        <Path
+          d="M287 100 Q298 99 299 108 Q299 117 290 117 Q285 117 285 110 V103 Q285 100 287 100 Z"
+          fill={Colors.headlight}
+          stroke={Colors.tireBlack}
+          strokeWidth={2}
+        />
+        <Rect x="277" y="103" width="5" height="10" rx="2.5" fill={Colors.warning} />
+        <Path
+          d="M284 122 H301 M286 126 H301"
+          stroke={Colors.tireBlack}
+          strokeWidth={2}
+          strokeLinecap="round"
+        />
+        <Rect x="276" y="130" width="31" height="11" rx="5" fill={Colors.tireBlack} />
+        <Rect x="28" y="130" width="22" height="11" rx="5" fill={Colors.tireBlack} />
       </Svg>
 
-      {/* Headlight glow (fades in on braking). */}
-      <Animated.View style={[styles.glow, { opacity: glowOpacity }]}>
-        <Svg width={64} height={64} viewBox="0 0 64 64">
+      {/* The redat rises into the window; clipped at the sill. */}
+      <View style={[styles.sillClip, { width, height: SILL_Y * unit }]}>
+        <Animated.View style={{ transform: [{ translateY: redatY }] }}>
+          <Svg width={width} height={height} viewBox={ART_VIEW_BOX}>
+            {/* Arm and hand holding the door frame. */}
+            <Path d="M177 85 L158 79" stroke={Colors.redatShirt} strokeWidth={11} strokeLinecap="round" />
+            <Path d="M158 79 L152 58" stroke={Colors.redatSkin} strokeWidth={7.5} strokeLinecap="round" />
+            <Rect x="147" y="49" width="11" height="12" rx="5" fill={Colors.redatSkin} />
+            {/* Striped shirt. */}
+            <Path d="M162 108 L164 87 Q166 76 178 74 L191 73 Q203 74 205 86 L208 108 Z" fill={Colors.redatShirt} />
+            <Path d="M164.5 82 H204 M163.5 89 H205.5" stroke={Colors.minibusWhite} strokeWidth={3.2} />
+            {/* Neck and collar. */}
+            <Path d="M179 63 L178 76 Q185 83 193 75 L192 66 Z" fill={Colors.redatSkin} />
+            <Path d="M176 75 Q185 85 196 74" fill="none" stroke={Colors.redatShirt} strokeWidth={3.5} strokeLinecap="round" />
+            {/* Head in profile, facing forward. */}
+            <Path d="M172 54 Q172 39 187 39 Q201 39 202 52 Q202 55 205 59 Q207 62 202.5 63 Q203 72 196 75 Q188 78 181 72 Q172 66 172 54 Z" fill={Colors.redatSkin} />
+            <Path d="M172 60 Q167 50 172 43 Q173 36 182 36 Q188 32 194 36 Q203 37 203 47 Q203 50 201 51 Q198 45 190 46 Q186 46 185 52 L183 55 Q177 53 176 60 Q175 64 172 60 Z" fill={Colors.redatHair} />
+            <Circle cx="180.5" cy="59" r="4.2" fill={Colors.redatSkin} stroke={Colors.redatHair} strokeOpacity={0.45} strokeWidth={1.3} />
+            <Path d="M191 51.5 Q195 49.5 199 51" fill="none" stroke={Colors.redatHair} strokeWidth={1.8} strokeLinecap="round" />
+            <Circle cx="196" cy="56" r="2.1" fill={Colors.redatHair} />
+            <Path d="M192 66 Q197 68 201.5 65.5 Q200.5 72 196 71.5 Q193 70.5 192 66 Z" fill={Colors.redatHair} />
+            <Path d="M193.2 66.8 Q197 68 200.6 66.4 L200.2 68 Q197 69.4 194 68.4 Z" fill={Colors.minibusWhite} />
+            <Circle cx="190" cy="63" r="2.8" fill={Colors.redatShirt} opacity={0.3} />
+          </Svg>
+        </Animated.View>
+      </View>
+
+      {/* Window sill he leans over. */}
+      <View
+        style={[
+          styles.sill,
+          {
+            left: 148 * unit,
+            top: 89 * unit,
+            width: 58 * unit,
+            height: 5 * unit,
+          },
+        ]}
+      />
+
+      {/* Beckoning arm, waving from the shoulder. */}
+      <Animated.View
+        style={[
+          styles.artLayer,
+          {
+            transformOrigin: `${199 * unit}px ${84 * unit}px`,
+            transform: [{ translateY: redatY }, { rotate: armRotate }],
+          },
+        ]}
+      >
+        <Svg width={width} height={height} viewBox={ART_VIEW_BOX}>
+          <Path d="M199 83 L213 93" stroke={Colors.redatShirt} strokeWidth={11} strokeLinecap="round" />
+          <Path d="M211 87.5 L207 93.5" stroke={Colors.minibusWhite} strokeWidth={3} />
+          <Path d="M214 93.5 L229 80" stroke={Colors.redatSkin} strokeWidth={7.5} strokeLinecap="round" />
+          <Circle cx="231.5" cy="76.5" r="5.8" fill={Colors.redatSkin} />
+          <Path d="M230 74 L231 66.5 M233.5 74.5 L237 68 M235.5 77.5 L241 73.5 M228 76 L224 72" fill="none" stroke={Colors.redatSkin} strokeWidth={2.8} strokeLinecap="round" />
+        </Svg>
+      </Animated.View>
+
+      {/* Headlight glow and beam (fade in on braking). */}
+      <Animated.View style={[styles.artLayer, { opacity: glowOpacity }]}>
+        <Svg width={width} height={height} viewBox={ART_VIEW_BOX}>
           <Defs>
             <RadialGradient id="headlightGlow" cx="50%" cy="50%" r="50%">
               <Stop offset="0" stopColor={Colors.headlight} stopOpacity={0.85} />
@@ -506,66 +605,48 @@ function MinibusWithRedat({
               <Stop offset="1" stopColor={Colors.warning} stopOpacity={0} />
             </RadialGradient>
           </Defs>
-          <Circle cx="32" cy="32" r="32" fill="url(#headlightGlow)" />
+          <Path d="M300 101 L340 88 V130 L300 115 Z" fill={Colors.headlight} opacity={0.18} />
+          <Circle cx="297" cy="108" r="26" fill="url(#headlightGlow)" />
         </Svg>
       </Animated.View>
 
-      {/* Beckoning arm reaching forward, animated wave from the shoulder. */}
-      <Animated.View
-        style={[styles.beckonArm, { transform: [{ rotate: armRotate }] }]}
-      >
-        <Svg width={64} height={30} viewBox="0 0 128 60">
-          <Path
-            d="M8 34 Q52 22 96 26"
-            fill="none"
-            stroke={Colors.redatSkin}
-            strokeWidth={19}
-            strokeLinecap="round"
-          />
-          {/* Hand with curled beckoning fingers. */}
-          <Circle cx="104" cy="27" r="14" fill={Colors.redatSkin} />
-          <Path
-            d="M112 16 Q124 18 122 28 M114 30 Q126 34 120 42"
-            fill="none"
-            stroke={Colors.redatSkin}
-            strokeWidth={8}
-            strokeLinecap="round"
-          />
-        </Svg>
-      </Animated.View>
-
-      <Wheel rotate={wheelRotate} style={styles.wheelRear} />
-      <Wheel rotate={wheelRotate} style={styles.wheelFront} />
+      <Wheel cx={84} unit={unit} rotate={wheelRotate} />
+      <Wheel cx={240} unit={unit} rotate={wheelRotate} />
     </View>
   );
 }
 
 function Wheel({
+  cx,
+  unit,
   rotate,
-  style,
 }: {
+  cx: number;
+  unit: number;
   rotate: Animated.AnimatedInterpolation<string>;
-  style: object;
 }) {
+  const size = 50 * unit;
   return (
-    <Animated.View style={[styles.wheel, style, { transform: [{ rotate }] }]}>
-      <Svg width={46} height={46} viewBox="0 0 92 92">
-        <Circle cx="46" cy="46" r="44" fill={Colors.tireBlack} />
-        <Circle
-          cx="46"
-          cy="46"
-          r="44"
-          fill="none"
-          stroke={Colors.surfaceSubtle}
-          strokeWidth={4}
-        />
-        <G stroke={Colors.secondaryText} strokeWidth={7} strokeLinecap="round">
-          <Path d="M46 16 L46 76" />
-          <Path d="M20 31 L72 61" />
-          <Path d="M72 31 L20 61" />
-        </G>
-        <Circle cx="46" cy="46" r="14" fill={Colors.hubcap} />
-        <Circle cx="46" cy="46" r="5" fill={Colors.tireBlack} />
+    <Animated.View
+      style={[
+        styles.wheel,
+        {
+          left: (cx - 25) * unit,
+          top: (140 - 25) * unit,
+          width: size,
+          height: size,
+          transform: [{ rotate }],
+        },
+      ]}
+    >
+      <Svg width={size} height={size} viewBox="0 0 50 50">
+        <Circle cx="25" cy="25" r="25" fill={Colors.tireBlack} />
+        <Circle cx="25" cy="25" r="21" fill="none" stroke={Colors.minibusWindow} strokeWidth={2.5} />
+        <Circle cx="25" cy="25" r="15" fill={Colors.hubcap} />
+        <Circle cx="25" cy="25" r="12" fill={Colors.mutedText} />
+        <Path d="M25 25 L25.0 14.0 M25 25 L35.5 21.6 M25 25 L31.5 33.9 M25 25 L18.5 33.9 M25 25 L14.5 21.6" stroke={Colors.hubcap} strokeWidth={4} strokeLinecap="round" />
+        <Circle cx="25" cy="25" r="8.6" fill={Colors.hubcap} />
+        <Circle cx="25" cy="25" r="3.6" fill={Colors.minibusBlue} />
       </Svg>
     </Animated.View>
   );
@@ -625,39 +706,28 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.accent,
   },
 
-  // --- Minibus + redat art (240 x 152pt) ---
-  bus: {
-    width: 240,
-    height: 152,
-    position: "relative",
+  wordmarkAccent: {
+    color: Colors.accent,
   },
-  glow: {
+
+  // --- Minibus + redat layers ---
+  artLayer: {
     position: "absolute",
-    // Headlight center is (226, 98)pt in bus coords.
-    right: -18,
-    top: 66,
-    width: 64,
-    height: 64,
+    top: 0,
+    left: 0,
   },
-  beckonArm: {
+  sillClip: {
     position: "absolute",
-    // Shoulder at ~(124, 80)pt; pivot near the shoulder for the wave.
-    left: 118,
-    top: 66,
-    width: 64,
-    height: 30,
-    transformOrigin: "6px 50%",
+    top: 0,
+    left: 0,
+    overflow: "hidden",
+  },
+  sill: {
+    position: "absolute",
+    borderRadius: 3,
+    backgroundColor: Colors.tireBlack,
   },
   wheel: {
     position: "absolute",
-    bottom: 0,
-    width: 46,
-    height: 46,
-  },
-  wheelRear: {
-    left: 26,
-  },
-  wheelFront: {
-    right: 26,
   },
 });

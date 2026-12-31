@@ -6,7 +6,10 @@ import React, {
   useState,
 } from "react";
 import {
+  ActivityIndicator,
+  AppState,
   BackHandler,
+  Keyboard,
   StyleSheet,
   Text,
   View,
@@ -16,6 +19,7 @@ import { StatusBar } from "expo-status-bar";
 import { AuthSheet } from "./components/AuthSheet";
 import { FloatingSearchBar } from "./components/FloatingSearchBar";
 import { LiveQueueCard } from "./components/LiveQueueCard";
+import { MinibusIcon } from "./components/MinibusIcon";
 import { NearbyTerminalsSheet } from "./components/NearbyTerminalsSheet";
 import { QueueCorridor } from "./components/QueueEstimateCard";
 import { QueueReportSheet } from "./components/QueueReportSheet";
@@ -78,6 +82,12 @@ export function getTopmostSheet(state: {
   return null;
 }
 
+/**
+ * Coming back after at least this long replays the opening animation. The
+ * short floor stops system prompts and quick app switches from replaying it.
+ */
+export const SPLASH_REPLAY_AFTER_MS = 5000;
+
 export default function App() {
   return (
     <AuthProvider>
@@ -109,6 +119,8 @@ function AppContent() {
   // Opening splash overlays the app briefly on cold open; the app renders
   // and loads underneath it, so it never delays data.
   const [isSplashVisible, setIsSplashVisible] = useState(true);
+  // 0 is the cold start (full animation); each reopen increments it.
+  const [splashRun, setSplashRun] = useState(0);
   const [isWalkthroughOpen, setIsWalkthroughOpen] = useState(false);
   const [pendingQueueReport, setPendingQueueReport] = useState(false);
   const { status: authStatus, token, user, sessionExpired, dismissSessionExpired } =
@@ -122,6 +134,26 @@ function AppContent() {
   // it finishes.
   const isAuthGateVisible = authStatus === "unauthenticated";
   const isRestoringSession = authStatus === "loading";
+
+  // Replay the (brief) opening animation when the app is reopened. Nothing
+  // underneath unmounts, so the user returns to exactly where they were.
+  useEffect(() => {
+    let backgroundedAt: number | null = null;
+    const subscription = AppState.addEventListener("change", (next) => {
+      if (next === "background") {
+        backgroundedAt = Date.now();
+        return;
+      }
+      if (next !== "active" || backgroundedAt === null) return;
+      const awayMs = Date.now() - backgroundedAt;
+      backgroundedAt = null;
+      if (awayMs < SPLASH_REPLAY_AFTER_MS) return;
+      Keyboard.dismiss();
+      setSplashRun((run) => run + 1);
+      setIsSplashVisible(true);
+    });
+    return () => subscription?.remove();
+  }, []);
 
   // After re-login following a 401 mid-report, return to the report form.
   useEffect(() => {
@@ -579,12 +611,20 @@ function AppContent() {
 
       {isRestoringSession && !isSplashVisible && (
         <View style={styles.restoringOverlay} testID="auth-restoring">
-          <Text style={styles.restoringText}>Taxi Connect</Text>
+          <MinibusIcon size={96} />
+          <Text style={styles.restoringText}>
+            Taxi <Text style={styles.restoringAccent}>Connect</Text>
+          </Text>
+          <ActivityIndicator color={Colors.accent} />
         </View>
       )}
 
       {isSplashVisible && (
-        <SplashAnimation onFinish={() => setIsSplashVisible(false)} />
+        <SplashAnimation
+          key={splashRun}
+          brief={splashRun > 0}
+          onFinish={() => setIsSplashVisible(false)}
+        />
       )}
     </View>
   );
@@ -603,8 +643,12 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.background,
     alignItems: "center",
     justifyContent: "center",
+    gap: 16,
     zIndex: 50,
     elevation: 50,
+  },
+  restoringAccent: {
+    color: Colors.accent,
   },
   restoringText: {
     fontSize: 28,
