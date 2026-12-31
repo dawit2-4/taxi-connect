@@ -23,6 +23,7 @@ import {
   validateRouteSelection,
 } from "../services/terminalService";
 import { Colors, Radius, Spacing, Typography, Pressed } from "../theme";
+import { BackButton } from "./BackButton";
 import { GlassPanel } from "./GlassPanel";
 import { MinibusIcon } from "./MinibusIcon";
 import { Coordinates, formatDistance } from "../utils/geo";
@@ -44,6 +45,12 @@ interface RouteSearchSheetProps {
   onRequestLocation: () => void;
   onClose: () => void;
   onFindRoutes: (payload: RouteSearchPayload) => void;
+  /**
+   * Set when the rider tapped Report before choosing a route: show a
+   * short hint that a trip must be planned first (the report targets
+   * the first leg of the selected route).
+   */
+  reportHint?: boolean;
 }
 
 export function RouteSearchSheet({
@@ -61,6 +68,7 @@ export function RouteSearchSheet({
   onRequestLocation,
   onClose,
   onFindRoutes,
+  reportHint = false,
 }: RouteSearchSheetProps) {
   const [activeField, setActiveField] = useState<ActiveField>(
     origin && !destination ? "destination" : "origin",
@@ -242,21 +250,24 @@ export function RouteSearchSheet({
       >
         <GlassPanel borderRadius={Radius.sheet} style={styles.sheet}>
       <View style={styles.header}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Close route search"
+        <BackButton
           testID="close-search-button"
           onPress={() => {
             Keyboard.dismiss();
             onClose();
           }}
-          style={({ pressed }) => [styles.backButton, pressed && Pressed]}
-        >
-          <Text style={styles.backButtonText}>←</Text>
-        </Pressable>
+        />
         <Text style={styles.headerTitle}>Plan your trip</Text>
         <View style={styles.headerSpacer} />
       </View>
+
+      {reportHint && (
+        <View style={styles.reportHintBanner} testID="report-guidance">
+          <Text style={styles.reportHintText}>
+            Plan a trip first, then report its queue.
+          </Text>
+        </View>
+      )}
 
       <View style={styles.inputsCard}>
         <View style={styles.rail}>
@@ -558,20 +569,22 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.lg,
     paddingBottom: Spacing.md,
   },
-  backButton: {
-    width: 44,
-    height: 44,
-    borderRadius: Radius.pill,
-    backgroundColor: Colors.surfaceSubtle,
+  reportHintBanner: {
+    marginHorizontal: Spacing.lg,
+    marginBottom: Spacing.md,
+    backgroundColor: Colors.primarySoft,
     borderWidth: 1,
-    borderColor: Colors.glassBorder,
-    alignItems: "center",
-    justifyContent: "center",
+    borderColor: Colors.accent,
+    borderRadius: Radius.lg,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
   },
-  backButtonText: {
-    fontSize: 20,
-    color: Colors.primaryText,
-    fontWeight: "600",
+  reportHintText: {
+    ...Typography.caption,
+    fontSize: 13,
+    color: Colors.accent,
+    fontWeight: "700",
+    textAlign: "center",
   },
   headerTitle: {
     ...Typography.h2,

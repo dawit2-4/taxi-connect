@@ -217,6 +217,15 @@ func newRouter(
 		}
 	})
 
+	updateAvatarHandler := jwtMiddleware(userRepo.UpdateAvatarHandler(userService))
+	mux.HandleFunc("/auth/me/avatar", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPatch {
+			updateAvatarHandler.ServeHTTP(w, r)
+		} else {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		}
+	})
+
 	// Queue routes
 	queueReportHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
@@ -296,6 +305,7 @@ func runMigrations(db *sql.DB) error {
 		"migrations/006_queue_reporting_hardening.sql",
 		"migrations/007_add_role_to_users.sql",
 		"migrations/008_add_route_geometry.sql",
+		"migrations/009_add_avatar_to_users.sql",
 	}
 
 	for _, file := range files {

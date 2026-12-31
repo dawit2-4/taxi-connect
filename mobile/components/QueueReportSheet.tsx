@@ -26,7 +26,8 @@ import {
   friendlyQueueValidationMessage,
   submitQueueReport,
 } from "../services/queueService";
-import { Colors, Radius, Shadows, Spacing, Typography, Pressed } from "../theme";
+import { Colors, Radius, Shadows, Spacing, Typography } from "../theme";
+import { BackButton } from "./BackButton";
 import { GlassPanel } from "./GlassPanel";
 import { QueueCorridor } from "./QueueEstimateCard";
 
@@ -225,15 +226,7 @@ export function QueueReportSheet({
       >
         <GlassPanel borderRadius={Radius.sheet} style={styles.sheet}>
       <View style={styles.header}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Close queue report"
-          testID="queue-close-button"
-          onPress={handleClose}
-          style={({ pressed }) => [styles.backButton, pressed && Pressed]}
-        >
-          <Text style={styles.backButtonText}>←</Text>
-        </Pressable>
+        <BackButton testID="queue-close-button" onPress={handleClose} />
         <Text style={styles.headerTitle}>Report queue</Text>
         <View style={styles.headerSpacer} />
       </View>
@@ -525,21 +518,6 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     paddingHorizontal: Spacing.lg,
     paddingBottom: Spacing.md,
-  },
-  backButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: Colors.surfaceSubtle,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  backButtonText: {
-    fontSize: 20,
-    color: Colors.primaryText,
-    fontWeight: "600",
   },
   headerTitle: {
     ...Typography.h2,

@@ -127,8 +127,13 @@ func MeHandler(userService *UserService) http.HandlerFunc {
 				http.Error(w, "User not found", http.StatusNotFound)
 				return
 			}
-			http.Error(w, "Failed to get user: "+err.Error(), http.StatusInternalServerError)
+			http.Error(w, "Failed to get user", http.StatusInternalServerError)
 			return
+		}
+
+		avatar := user.Avatar
+		if avatar == "" {
+			avatar = DefaultAvatar
 		}
 
 		// Return user data without password
@@ -137,11 +142,59 @@ func MeHandler(userService *UserService) http.HandlerFunc {
 			"id":               user.ID,
 			"email":            user.Email,
 			"role":             user.Role,
+			"avatar":           avatar,
 			"created_at":       user.CreatedAt,
 			"is_active":        user.IsActive,
 			"reputation_score": user.ReputationScore,
 			"report_count":     user.ReportCount,
 			"accuracy_rate":    user.AccuracyRate,
+		})
+	}
+}
+
+// UpdateAvatarHandler updates the current user's avatar preset.
+// It must run inside the JWT middleware so the user ID is already in
+// context; only that user's avatar can change. Errors are plain,
+// friendly text — raw server errors are never returned.
+func UpdateAvatarHandler(userService *UserService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		defer r.Body.Close()
+
+		userIDValue := r.Context().Value("userID")
+		if userIDValue == nil {
+			http.Error(w, "User ID not found in context", http.StatusUnauthorized)
+			return
+		}
+		userID, ok := userIDValue.(uuid.UUID)
+		if !ok {
+			http.Error(w, "Invalid user ID in context", http.StatusUnauthorized)
+			return
+		}
+
+		var req struct {
+			Avatar string `json:"avatar"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "Please choose one of the available avatars.", http.StatusBadRequest)
+			return
+		}
+
+		avatar, err := userService.UpdateAvatar(r.Context(), userID, req.Avatar)
+		if err != nil {
+			switch {
+			case errors.Is(err, ErrInvalidAvatar):
+				http.Error(w, "Please choose one of the available avatars.", http.StatusBadRequest)
+			case errors.Is(err, ErrUserNotFound):
+				http.Error(w, "User not found", http.StatusNotFound)
+			default:
+				http.Error(w, "Could not update your avatar. Please try again.", http.StatusInternalServerError)
+			}
+			return
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]string{
+			"avatar": avatar,
 		})
 	}
 }

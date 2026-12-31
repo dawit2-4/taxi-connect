@@ -18,6 +18,7 @@ function baseAuth(overrides: Partial<AuthContextValue> = {}): AuthContextValue {
     login: jest.fn().mockResolvedValue(undefined),
     register: jest.fn().mockResolvedValue(undefined),
     logout: jest.fn().mockResolvedValue(undefined),
+    updateAvatar: jest.fn().mockResolvedValue(undefined),
     handleUnauthorized: jest.fn().mockResolvedValue(undefined),
     dismissSessionExpired: jest.fn(),
     ...overrides,
@@ -42,6 +43,10 @@ describe("AuthSheet mandatory gate mode", () => {
     expect(screen.getByTestId("auth-gate")).toBeTruthy();
     expect(screen.getByText("Welcome to Taxi Connect")).toBeTruthy();
     expect(screen.queryByTestId("auth-close-button")).toBeNull();
+    // Email login is explicitly labelled on the gate, with no back button.
+    expect(screen.getByText("Log in with email")).toBeTruthy();
+    expect(screen.getByTestId("auth-login-with-email-button")).toBeTruthy();
+    expect(screen.queryByLabelText("Back")).toBeNull();
 
     await fireEvent.changeText(
       screen.getByTestId("auth-email-input"),

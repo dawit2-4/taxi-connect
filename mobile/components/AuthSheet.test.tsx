@@ -19,6 +19,10 @@ const user: AuthUser = {
   id: "user-1",
   email: "dawit@example.com",
   role: "user",
+  reputation_score: 0,
+  report_count: 0,
+  accuracy_rate: 0,
+  avatar: "default",
 };
 
 function baseAuth(overrides: Partial<AuthContextValue> = {}): AuthContextValue {
@@ -30,6 +34,7 @@ function baseAuth(overrides: Partial<AuthContextValue> = {}): AuthContextValue {
     login: jest.fn<(email: string, password: string) => Promise<void>>(),
     register: jest.fn<(email: string, password: string) => Promise<void>>(),
     logout: jest.fn<() => Promise<void>>(),
+    updateAvatar: jest.fn<(avatarId: string) => Promise<void>>(),
     handleUnauthorized: jest.fn<() => Promise<void>>(),
     dismissSessionExpired: jest.fn<() => void>(),
     ...overrides,
@@ -82,8 +87,9 @@ describe("AuthSheet", () => {
 
     await fireEvent.press(getByTestId("auth-mode-toggle"));
 
-    // "Create account" appears twice: header title and submit button.
-    expect(getAllByText("Create account")).toHaveLength(2);
+    // "Create account" appears three times: header title, mode selector
+    // and submit button.
+    expect(getAllByText("Create account")).toHaveLength(3);
     expect(getByText("Already have an account? Log in")).toBeTruthy();
 
     await fireEvent.press(getByTestId("auth-mode-toggle"));
@@ -252,12 +258,136 @@ describe("AuthSheet", () => {
     expect(getByText("dawit@example.com")).toBeTruthy();
   });
 
+  it("makes email login explicitly visible and switchable both ways", async () => {
+    const { getByTestId, getByText, getAllByText } = await render(
+      <AuthSheet visible sessionExpired={false} onClose={jest.fn()} />,
+    );
+
+    // Login mode: the labelled selector option is selected, form is shown.
+    expect(getByText("Log in with email")).toBeTruthy();
+    expect(
+      getByTestId("auth-login-with-email-button").props.accessibilityState
+        .selected,
+    ).toBe(true);
+    expect(getByTestId("auth-form-scroll")).toBeTruthy();
+    expect(getByTestId("auth-email-input")).toBeTruthy();
+
+    // Switch to register from the selector, then straight back to
+    // email login from the same always-visible selector.
+    await fireEvent.press(getByTestId("auth-register-mode-button"));
+    expect(getAllByText("Create account")).toHaveLength(3);
+    await fireEvent.press(getByTestId("auth-login-with-email-button"));
+    expect(getAllByText("Log in")).toHaveLength(2);
+    expect(
+      getByTestId("auth-login-with-email-button").props.accessibilityState
+        .selected,
+    ).toBe(true);
+  });
+
+  it("shows the full email, unwrapped-truncation-free, in the account view", async () => {
+    const longEmail = "a.very.long.email.address.for.testing@example-domain.com";
+    mockedUseAuth.mockReturnValue(
+      baseAuth({
+        status: "authenticated",
+        user: { ...user, email: longEmail },
+        token: "jwt-token",
+      }),
+    );
+    const { getByText } = await render(
+      <AuthSheet visible sessionExpired={false} onClose={jest.fn()} />,
+    );
+    const emailText = getByText(longEmail);
+    expect(emailText.props.numberOfLines).toBeUndefined();
+    expect(emailText.props.accessibilityLabel).toBe(longEmail);
+  });
+
+  it("shows trust score, report count and accuracy in the account view", async () => {
+    mockedUseAuth.mockReturnValue(
+      baseAuth({
+        status: "authenticated",
+        user: {
+          ...user,
+          reputation_score: 0.85,
+          report_count: 12,
+          accuracy_rate: 0.92,
+          avatar: "minibus",
+        },
+        token: "jwt-token",
+      }),
+    );
+    const { getByTestId, getByText } = await render(
+      <AuthSheet visible sessionExpired={false} onClose={jest.fn()} />,
+    );
+
+    expect(getByText("TRUST SCORE")).toBeTruthy();
+    // Backend scale is 0..1, shown as whole points out of 100.
+    expect(getByTestId("auth-trust-value").props.children[0]).toBe(85);
+    expect(getByText("12 reports")).toBeTruthy();
+    expect(getByText("92% accurate")).toBeTruthy();
+    expect(
+      getByText(
+        "Trust score grows when your queue reports match other riders.",
+      ),
+    ).toBeTruthy();
+    // Current avatar replaces the old initial circle.
+    expect(getByTestId("auth-current-avatar").props.accessibilityLabel).toBe(
+      "Minibus avatar",
+    );
+  });
+
+  it("changes avatar through the picker and saves via updateAvatar", async () => {
+    const auth = baseAuth({ status: "authenticated", user, token: "jwt-token" });
+    jest.mocked(auth.updateAvatar).mockResolvedValue(undefined);
+    mockedUseAuth.mockReturnValue(auth);
+    const { getByTestId, queryByTestId } = await render(
+      <AuthSheet visible sessionExpired={false} onClose={jest.fn()} />,
+    );
+
+    expect(queryByTestId("avatar-picker")).toBeNull();
+    await fireEvent.press(getByTestId("auth-change-avatar-button"));
+    expect(getByTestId("avatar-picker")).toBeTruthy();
+
+    await fireEvent.press(getByTestId("avatar-option-sunrise"));
+    expect(getByTestId("avatar-preview").props.accessibilityLabel).toBe(
+      "Sunrise avatar",
+    );
+    await act(async () => {
+      fireEvent.press(getByTestId("avatar-picker-save"));
+    });
+
+    await waitFor(() => {
+      expect(auth.updateAvatar).toHaveBeenCalledWith("sunrise");
+    });
+    await waitFor(() => {
+      expect(queryByTestId("avatar-picker")).toBeNull();
+    });
+  });
+
+  it("replay button asks App to start the tour", async () => {
+    const onShowTour = jest.fn();
+    mockedUseAuth.mockReturnValue(
+      baseAuth({ status: "authenticated", user, token: "jwt-token" }),
+    );
+    const { getByTestId, getByText } = await render(
+      <AuthSheet
+        visible
+        sessionExpired={false}
+        onClose={jest.fn()}
+        onShowTour={onShowTour}
+      />,
+    );
+    expect(getByText("How to use Taxi Connect")).toBeTruthy();
+    await fireEvent.press(getByTestId("auth-walkthrough-button"));
+    expect(onShowTour).toHaveBeenCalledTimes(1);
+  });
+
   it("closes from the close button", async () => {
     const onClose = jest.fn();
-    const { getByTestId } = await render(
+    const { getByTestId, getByLabelText } = await render(
       <AuthSheet visible sessionExpired={false} onClose={onClose} />,
     );
 
+    expect(getByLabelText("Back")).toBeTruthy();
     await fireEvent.press(getByTestId("auth-close-button"));
 
     expect(onClose).toHaveBeenCalledTimes(1);

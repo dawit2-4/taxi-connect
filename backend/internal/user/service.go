@@ -2,13 +2,41 @@ package user
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"taxi-connect/backend/internal/auth"
 
 	"github.com/google/uuid"
 )
+
+// DefaultAvatar is the avatar preset every account starts with.
+const DefaultAvatar = "default"
+
+// ErrInvalidAvatar is returned when an avatar id is not in the allowlist.
+var ErrInvalidAvatar = errors.New("invalid avatar")
+
+// allowedAvatars is the preset avatar allowlist. Clients render these ids
+// locally; arbitrary strings (URLs, paths, markup) are never stored.
+var allowedAvatars = map[string]bool{
+	"default": true,
+	"minibus": true,
+	"redat":   true,
+	"sunrise": true,
+	"city":    true,
+	"star":    true,
+	"leaf":    true,
+	"wave":    true,
+	"bolt":    true,
+	"smile":   true,
+}
+
+// IsValidAvatar reports whether id is an allowed avatar preset.
+func IsValidAvatar(id string) bool {
+	return allowedAvatars[id]
+}
 
 type UserService struct {
 	repo UserRepository
@@ -38,6 +66,7 @@ func (s *UserService) RegisterUser(
 		Email:           email,
 		Password:        hashedPassword,
 		Role:            "user",
+		Avatar:          DefaultAvatar,
 		CreatedAt:       time.Now(),
 		IsActive:        true,
 		ReputationScore: 0.0,
@@ -130,4 +159,21 @@ func (s *UserService) IncrementReportCount(
 	}
 
 	return nil
+}
+
+// UpdateAvatar validates the avatar preset against the allowlist and
+// stores it for the given user only. It returns the stored avatar id.
+func (s *UserService) UpdateAvatar(
+	ctx context.Context,
+	id uuid.UUID,
+	avatar string,
+) (string, error) {
+	avatar = strings.TrimSpace(avatar)
+	if !IsValidAvatar(avatar) {
+		return "", ErrInvalidAvatar
+	}
+	if err := s.repo.UpdateAvatar(ctx, id, avatar); err != nil {
+		return "", err
+	}
+	return avatar, nil
 }
